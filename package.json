@@ -1,0 +1,18 @@
+{
+  "name": "merantau-jepang-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isometric 2.5D Cozy Life & Language-Barrier Simulator — Merantau ke Jepang",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && SINGLE_FILE=1 vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6",
+    "vite-plugin-singlefile": "^2.0.3"
+  }
+}
