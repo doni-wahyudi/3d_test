@@ -51,6 +51,13 @@ export interface InventoryItem {
   healthDelta: number;
 }
 
+export interface ChatMessageReply {
+  id: string;
+  label: string;
+  replyToast: string;
+  mentalDelta: number;
+}
+
 export interface ChatMessage {
   id: string;
   sender: string;
@@ -59,6 +66,8 @@ export interface ChatMessage {
   jpId?: string;
   day: number;
   unread?: boolean;
+  replyChoices?: ChatMessageReply[];
+  repliedText?: string;
 }
 
 export interface DiaryEntry {
@@ -85,7 +94,12 @@ export type SceneLocation =
   | 'clinic'
   | 'station'
   | 'cityhall'
-  | 'laundry';
+  | 'laundry'
+  | 'bookstore'
+  | 'postoffice'
+  | 'ramen'
+  | 'bakery'
+  | 'sento';
 
 export type EndingType =
   | null
@@ -111,6 +125,9 @@ export interface GameState {
   workCount: number;        // Total shift / proyek diselesaikan (untuk Jenjang Karier)
   workStreak: number;       // Hari berturut-turut bekerja (bonus streak)
   lastWorkDay: number;      // Hari terakhir bekerja
+  stampCount: number;       // Kartu Stempel 0..2 (tiap ke-3 dapat bonus ¥1.500 + Onigiri)
+  catsFound: string[];      // Album 4 Kucing Sakura (mikan, kuro, mochi, sora)
+  lastDreamText: string | null;
   stats: GameStats;
   bonds: NpcBonds;
   learnedVocab: string[];

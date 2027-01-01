@@ -105,7 +105,7 @@ export const KONBINI_PRODUCTS: KonbiniProduct[] = [
     tagColor: '#2f6f57',
     hungerRestore: 28,
     healthDelta: 2,
-    description: 'Cepat dimakan, cocok saat buru-buru.',
+    description: 'Cepat, hangat di hati, dan plastik bukanya kadang butuh 3 detik konsentrasi.',
     nightDiscountEligible: true,
   },
   {
@@ -116,7 +116,7 @@ export const KONBINI_PRODUCTS: KonbiniProduct[] = [
     tagColor: '#c95c3c',
     hungerRestore: 58,
     healthDelta: 6,
-    description: 'Mengenyangkan & seimbang, jauh lebih hemat saat Diskon Malam!',
+    description: 'Mewah di siang hari, penyelamat super hemat kalau ketemu Stiker Diskon Malam!',
     nightDiscountEligible: true,
   },
   {
@@ -127,7 +127,7 @@ export const KONBINI_PRODUCTS: KonbiniProduct[] = [
     tagColor: '#d48a29',
     hungerRestore: 32,
     healthDelta: -5,
-    description: 'Sangat murah untuk tanggal tua, tapi kurang sehat jika keseringan.',
+    description: 'Sahabat sejati menjelang tanggal sewa 家賃, tapi jangan setiap hari ya.',
   },
   {
     id: 'yasai',
@@ -137,7 +137,7 @@ export const KONBINI_PRODUCTS: KonbiniProduct[] = [
     tagColor: '#3f7d47',
     hungerRestore: 45,
     healthDelta: 10,
-    description: 'Bisa dimasak di kamar jadi 2 porsi sehat atau dipadu Telur (自炊)!',
+    description: 'Bisa dimasak di kamar jadi 2 porsi sehat — Ibu pasti bangga kamu makan sayur!',
     nightDiscountEligible: true,
   },
   {
@@ -159,7 +159,7 @@ export const KONBINI_PRODUCTS: KonbiniProduct[] = [
     tagColor: '#487a52',
     hungerRestore: 14,
     healthDelta: 8,
-    description: 'Teh hijau hangat untuk menenangkan pikiran di hari dingin.',
+    description: 'Teh hijau tawar hangat — awalnya kaget nggak manis, lama-lama malah bikin tenang.',
   },
 ];
 

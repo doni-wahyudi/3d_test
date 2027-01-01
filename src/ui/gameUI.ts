@@ -19,6 +19,7 @@ import {
 } from '../engine/languageSystem';
 import {
   addDiaryEntry,
+  advanceStampCard,
   advanceTimeBlock,
   applyStatDelta,
   clearSave,
@@ -40,18 +41,35 @@ import {
 } from '../engine/state';
 import { cozyAudio } from '../engine/audio';
 import {
+  buildColorMixState,
   buildFlashcardQuiz,
+  buildRamenRushState,
+  pickNextRamenOrder,
+  renderColorMixHTML,
   renderFlashcardQuizHTML,
   renderFreelanceBuilderHTML,
   renderKonbiniCashierHTML,
   renderParcelSortHTML,
+  renderRamenRushHTML,
   renderStoryEventHTML,
+  type ColorMixModalState,
   type FlashcardQuizModalState,
   type FreelanceBuilderModalState,
   type KonbiniCashierModalState,
   type ParcelSortModalState,
+  type RamenRushModalState,
   type StoryEventModalState,
 } from './minigames';
+import {
+  COLOR_TARGETS,
+  computeColorSimilarity,
+  computeMixedColor,
+  pickContextualMonologue,
+  SAKURA_CAT_LIST,
+  SAKURA_CATS,
+  type PaintBottle,
+  type RamenIngredient,
+} from '../packs/jp/cozyLife';
 import { TOWN_LANDMARKS, type TownLandmark } from '../packs/jp/townMap';
 import { BUILDING_INTERIORS, type BuildingInteriorId, type InteriorObject } from '../packs/jp/interiors';
 import { GAME_ART, HUD_SVG } from './assets';
@@ -77,6 +95,8 @@ export type ActiveModal =
   | ParcelSortModalState
   | FreelanceBuilderModalState
   | FlashcardQuizModalState
+  | RamenRushModalState
+  | ColorMixModalState
   | StoryEventModalState
   | { type: 'event_notice'; title: string; body: string; icon: string };
 
@@ -97,6 +117,13 @@ export class GameUI {
   private toastText: string | null = null;
   private toastTimer: number | null = null;
   private cashierInterval: number | null = null;
+  private ramenInterval: number | null = null;
+  private monologueText: string | null = null;
+  private monologueHideTimer: number | null = null;
+  private notepadCollapsed = false;
+  private mapFilter: 'all' | 'kerja' | 'makan' | 'warga' | 'santai' = 'all';
+  private diaryTab: 'notes' | 'cats' = 'notes';
+  private confirmResetPending = false;
   private selectedPathDraft: CareerPath = 'belum_pilih';
 
   constructor(root: HTMLElement, state: GameState, callbacks: UICallbacks) {
@@ -104,26 +131,50 @@ export class GameUI {
     this.state = state;
     this.callbacks = callbacks;
     this.render();
+    window.setInterval(() => {
+      if (this.state.screen === 'playing' && !this.activeModal && !this.state.endingReached) {
+        this.showMonologue(pickContextualMonologue(this.state));
+      }
+    }, 14500);
+  }
+
+  private showMonologue(text: string): void {
+    this.monologueText = text;
+    if (this.monologueHideTimer) window.clearTimeout(this.monologueHideTimer);
+    this.monologueHideTimer = window.setTimeout(() => {
+      this.monologueText = null;
+      this.render();
+    }, 5500);
+    this.render();
   }
 
   public setStateRef(state: GameState): void {
     this.state = state;
     this.stopCashierTimer();
+    this.stopRamenTimer();
+    this.confirmResetPending = false;
     this.render();
   }
 
   public openModal(modal: ActiveModal): void {
     this.stopCashierTimer();
+    this.stopRamenTimer();
+    this.monologueText = null;
+    this.confirmResetPending = false;
     this.activeModal = modal;
     cozyAudio.playTap();
     this.render();
     if (modal?.type === 'konbini_cashier' && !modal.result) {
       this.startCashierTimer();
+    } else if (modal?.type === 'ramen_rush' && !modal.finished) {
+      this.startRamenTimer();
     }
   }
 
   public closeModal(): void {
     this.stopCashierTimer();
+    this.stopRamenTimer();
+    this.confirmResetPending = false;
     this.activeModal = null;
     this.render();
   }
@@ -207,19 +258,42 @@ export class GameUI {
       case 'signpost':
         this.openModal({ type: 'signpost', translated: false });
         break;
-      case 'cat':
+      case 'cat': {
         cozyAudio.playSuccess();
-        if (!s.pettedStreetCatToday) {
+        const catId = lm.catId ?? 'mikan';
+        const cat = SAKURA_CATS[catId];
+        if (!s.catsFound.includes(catId)) {
+          s.catsFound.push(catId);
+          applyStatDelta(s, { mental: 6, bahasaXp: 4 });
+          addDiaryEntry(s, {
+            icon: '🐾',
+            title: `Bertemu Kucing Sakura: ${cat.name} (${s.catsFound.length}/4)`,
+            note: `${cat.bio} Ditemui di ${cat.spot}.`,
+          });
+          if (s.catsFound.length >= 4) {
+            applyStatDelta(s, { mental: 15 });
+            addDiaryEntry(s, {
+              icon: '🏆',
+              title: 'Sahabat Kucing Sakura (4/4 Lengkap!)',
+              note: 'Semua kucing Lingkungan Sakura (Mikan, Kuro, Mochi, dan Sora) kini akrab denganmu! (+15 Mental)',
+            });
+            this.showToast(`🏆 Album Kucing Lengkap 4/4! ${cat.name} mendengkur bahagia! (+21 Mental)`);
+          } else {
+            this.showToast(`🐾 Kucing Baru di Album (${s.catsFound.length}/4): ${cat.name}! ${cat.purrText}`);
+          }
+          saveGame(s);
+        } else if (!s.pettedStreetCatToday) {
           s.pettedStreetCatToday = true;
           applyStatDelta(s, { mental: 4 });
           saveGame(s);
-          this.showToast('Nyaa~ 🐈 Kamu mengelus kucing oren di trotoar! (+4 Mental)');
+          this.showToast(`${cat.purrText} (+4 Mental)`);
         } else {
-          this.showToast('Nyaa~ 🧡 Kucing oren jalanan ini tampak senang melihatmu lagi!');
+          this.showToast(cat.purrText);
         }
-        this.callbacks.onBubble('Nyaa~ Kucing ramah! 🐈');
+        this.callbacks.onBubble(`Halo ${cat.name}! 🐈`);
         this.render();
         break;
+      }
     }
   }
 
@@ -386,6 +460,108 @@ export class GameUI {
         this.callbacks.onBubble('Arigatou, Obaachan Hana! 👵🏻');
         this.render();
         break;
+
+      // === 5 NEW BUILDINGS (ORDINARY GUARDING NPCs, NO STORY) ===
+      case 'bookstore_browse':
+        cozyAudio.playSuccess();
+        learnVocab(s, 'osusume');
+        applyStatDelta(s, { bahasaXp: 6, mental: 4 });
+        saveGame(s);
+        this.showToast('Membaca santai rak buku & manga di Toko Buku Aoyama! (+6 XP Bahasa, +4 Mental)');
+        this.callbacks.onBubble('Banyak buku bagus di sini! 📚');
+        this.render();
+        break;
+      case 'bookstore_staff':
+        cozyAudio.playTap();
+        this.showToast('Staf Toko Buku: "Irasshaimase! Silakan lihat-lihat buku rekomendasi (おすすめ) di rak sebelah kiri ya."');
+        this.callbacks.onBubble('Arigatou gozaimasu! 📖');
+        break;
+      case 'postoffice_counter':
+        if (s.yen < 120) {
+          cozyAudio.playAwkward();
+          this.showToast('Saldo kurang — butuh ¥120 untuk prangko kartu pos ke Indonesia.');
+        } else {
+          cozyAudio.playSuccess();
+          applyStatDelta(s, { yen: -120, mental: 8, bondIbu: 5 });
+          saveGame(s);
+          this.showToast('Petugas Pos: "Kartu posnya sudah dicap! Segera terbang ke Indonesia." (-¥120, +8 Mental)');
+          this.callbacks.onBubble('Kirim kartu pos buat Ibu! 📮');
+          this.render();
+        }
+        break;
+      case 'postoffice_info':
+        cozyAudio.playSuccess();
+        applyStatDelta(s, { bahasaXp: 4 });
+        saveGame(s);
+        this.showToast('Membaca papan tarif surat & paket internasional di Kantor Pos! (+4 XP Bahasa)');
+        this.callbacks.onBubble('Oh, prangko posnya murah ya 🧾');
+        this.render();
+        break;
+      case 'ramen_order':
+        if (s.yen < 480) {
+          cozyAudio.playAwkward();
+          this.showToast('Saldo kurang — butuh ¥480 untuk semangkuk Shoyu Ramen hangat.');
+        } else {
+          cozyAudio.playSuccess();
+          applyStatDelta(s, { yen: -480, lapar: 65, mental: 12, energi: 6 });
+          saveGame(s);
+          this.showToast('Koki Ramen: "Irasshai!" Shoyu Ramen panas langsung menghangatkan perut! (+65 Kenyang, +12 Mental)');
+          this.callbacks.onBubble('Oishii! Ramen hangatnya mantap! 🍜');
+          this.render();
+        }
+        break;
+      case 'ramen_rush':
+        if (s.stats.energi < 15) {
+          cozyAudio.playAwkward();
+          this.showToast('Energi terlalu rendah (<15%) untuk baito di Kedai Ramen. Istirahat dulu ya!');
+        } else {
+          this.openModal(buildRamenRushState());
+        }
+        break;
+      case 'ramen_menu':
+        cozyAudio.playSuccess();
+        applyStatDelta(s, { bahasaXp: 4 });
+        saveGame(s);
+        this.showToast('Membaca papan menu kayu: Shoyu, Miso, dan Shio Ramen! (+4 XP Bahasa)');
+        this.callbacks.onBubble('Kelihatan enak semua 🍜');
+        this.render();
+        break;
+      case 'bakery_buy':
+        if (s.yen < 180) {
+          cozyAudio.playAwkward();
+          this.showToast('Saldo kurang — butuh ¥180 untuk membeli Melonpan hangat.');
+        } else {
+          cozyAudio.playSuccess();
+          applyStatDelta(s, { yen: -180, lapar: 30, mental: 8 });
+          saveGame(s);
+          this.showToast('Penjual Roti: "Terima kasih!" Melonpan hangat & renyah dinikmati! (+30 Kenyang, +8 Mental)');
+          this.callbacks.onBubble('Wangi roti manisnya! 🥐');
+          this.render();
+        }
+        break;
+      case 'bakery_staff':
+        cozyAudio.playTap();
+        this.showToast('Penjual Roti: "Selamat datang! Roti melonpan baru keluar dari oven setiap pagi."');
+        this.callbacks.onBubble('Wangi banget tokonya! 🍞');
+        break;
+      case 'sento_bath':
+        if (s.yen < 450) {
+          cozyAudio.playAwkward();
+          this.showToast('Saldo kurang — butuh ¥450 untuk tiket masuk Pemandian Sento.');
+        } else {
+          cozyAudio.playSuccess();
+          applyStatDelta(s, { yen: -450, energi: 35, mental: 22, kesehatan: 14 });
+          saveGame(s);
+          this.showToast('Berendam air panas di Sento (銭湯) menghilangkan pegal! (+35 Energi, +22 Mental, +14 Sehat)');
+          this.callbacks.onBubble('Lega banget habis berendam! ♨️');
+          this.render();
+        }
+        break;
+      case 'sento_staff':
+        cozyAudio.playTap();
+        this.showToast('Penjaga Sento: "Irasshaimase! Bilas badan dulu sebelum masuk bak air panas ya."');
+        this.callbacks.onBubble('Siap, terima kasih! ♨️');
+        break;
     }
   }
 
@@ -429,6 +605,84 @@ export class GameUI {
       window.clearInterval(this.cashierInterval);
       this.cashierInterval = null;
     }
+  }
+
+  private startRamenTimer(): void {
+    this.stopRamenTimer();
+    this.ramenInterval = window.setInterval(() => {
+      if (this.activeModal?.type !== 'ramen_rush' || this.activeModal.finished) {
+        this.stopRamenTimer();
+        return;
+      }
+      // Pause timer during guided 1st customer so the player never panics!
+      if (this.activeModal.servedCount === 0) return;
+
+      this.activeModal.timeLeft = Math.max(0, this.activeModal.timeLeft - 0.5);
+      const badge = this.root.querySelector<HTMLElement>('.queue-badge');
+      const fill = this.root.querySelector<HTMLElement>('.parchment-modal .progress-bar-fill');
+      const pct = Math.round((this.activeModal.timeLeft / 45) * 100);
+      if (fill) {
+        fill.style.width = `${pct}%`;
+        fill.classList.toggle('bar-urgent', this.activeModal.timeLeft <= 10);
+      }
+      if (badge) {
+        badge.classList.toggle('urgent', this.activeModal.timeLeft <= 10);
+        badge.textContent = `⏱️ ${Math.ceil(this.activeModal.timeLeft)} dtk`;
+      }
+      if (this.activeModal.timeLeft <= 0) {
+        this.finalizeRamenRush();
+      }
+    }, 500);
+  }
+
+  private stopRamenTimer(): void {
+    if (this.ramenInterval !== null) {
+      window.clearInterval(this.ramenInterval);
+      this.ramenInterval = null;
+    }
+  }
+
+  private finalizeRamenRush(): void {
+    if (this.activeModal?.type !== 'ramen_rush' || this.activeModal.finished) return;
+    this.stopRamenTimer();
+    const s = this.state;
+    const served = this.activeModal.servedCount;
+    const baseYen = 900;
+    const bowlYen = served * 260;
+    const tipYen = this.activeModal.tipYen;
+    const totalYen = baseYen + bowlYen + tipYen;
+    const xp = 8 + Math.min(14, served * 3);
+    const mental = served >= 3 ? 6 : 3;
+    const stampInfo = advanceStampCard(s);
+
+    learnVocab(s, 'otsukaresama');
+    learnVocab(s, 'tamago');
+    applyStatDelta(s, {
+      yen: totalYen,
+      bahasaXp: xp,
+      energi: -16,
+      lapar: -10,
+      mental,
+    });
+    const summary =
+      served >= 4
+        ? 'Luar biasa cekatan! Para pelanggan Kedai Ramen Sakura memuji kecepatanmu menyajikan kuah hangat!'
+        : served >= 2
+          ? 'Kerja bagus! Koki Ramen senang ada bantuan saat jam makan ramai — lain kali mampir bantu lagi ya!'
+          : 'Terima kasih sudah membantu di dapur! Meski santai, kamu tetap dapat upah pokok dan ilmu istilah ramen Jepang.';
+    this.activeModal.finished = {
+      baseYen,
+      bowlYen,
+      tipYen,
+      totalYen,
+      xp,
+      mental,
+      stampInfo,
+      summary,
+    };
+    cozyAudio.playSuccess();
+    saveGame(s);
+    this.render();
   }
 
   public showToast(text: string): void {
@@ -490,7 +744,7 @@ export class GameUI {
         <button class="cat-hotspot" data-action="pet-cat" aria-label="Elus kucing oren di pagar balkon" title="Elus si kucing oren 🐾"></button>
 
         <div class="title-top">
-          <div class="badge-proto">v0.7 · Cerita Lengkap Bab 1 & Sistem Adaptasi · Episode Jepang</div>
+          <div class="badge-proto">v0.9 · Sentuhan Hangat, 6 Mini-Game Taktil & 13 Interior · Episode Jepang</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-sm" data-action="toggle-bgm">${this.state.bgmEnabled ? '🎵 BGM: Hidup' : '🎵 BGM: Mati'}</button>
             <button class="btn btn-sm" data-action="toggle-sound">${this.state.soundEnabled ? '🔊 SFX: Hidup' : '🔇 SFX: Mati'}</button>
@@ -502,7 +756,7 @@ export class GameUI {
           <h1>Merantau: Hari Pertama di Jepang</h1>
           <p>
             Simulasi kehidupan perantau dengan bahasa lokal dari nol. Jalani rute <strong>Pekerja</strong> atau
-            <strong>Freelance</strong>, buru diskon malam <em>konbini</em>, masak <em>自炊</em>, latih <strong>60 kosakata Jepang nyata</strong>, dan tulis perjalananmu di Buku Harian.
+            <strong>Freelance</strong>, bantu <strong>Jam Ramai Ramen</strong>, racik warna Jepang, temui <strong>4 Kucing Sakura</strong>, dan kuasai <strong>60 kosakata Jepang nyata</strong>.
           </p>
           <div class="title-actions">
             <button class="btn btn-primary" data-action="start-new">▶ Mulai Baru</button>
@@ -589,6 +843,31 @@ export class GameUI {
     `;
   }
 
+  private getTodayNotepadTasks(): { icon: string; text: string; target: string }[] {
+    const s = this.state;
+    const tasks: { icon: string; text: string; target: string }[] = [];
+    if (!s.workedToday) {
+      tasks.push({
+        icon: s.path === 'pekerja' ? '📦' : '💻',
+        text: s.path === 'pekerja' ? 'Shift Gudang Sato' : 'Brief Freelance Kafe',
+        target: s.path === 'pekerja' ? 'town_warehouse' : 'town_cafe',
+      });
+    }
+    if (s.stats.lapar <= 50) {
+      tasks.push({ icon: '🍜', text: 'Makan Ramen / Beli Bekal', target: 'town_ramen' });
+    }
+    if (!s.registeredAddress) {
+      tasks.push({ icon: '🏛️', text: 'Daftar Domisili Balai Kota', target: 'town_cityhall' });
+    }
+    if (s.catsFound.length < 4) {
+      tasks.push({ icon: '🐾', text: `Temui Kucing (${s.catsFound.length}/4)`, target: 'open_cats' });
+    }
+    if (tasks.length < 3) {
+      tasks.push({ icon: '🔥', text: 'Baito Jam Ramai Ramen', target: 'town_ramen' });
+    }
+    return tasks.slice(0, 3);
+  }
+
   private renderHUD(): string {
     const s = this.state;
     const langInfo = getLanguageLevel(s.stats.bahasaXp);
@@ -596,6 +875,7 @@ export class GameUI {
     const tInfo = TIME_LABELS[s.timeBlock];
     const weatherIcon = s.weather === 'hujan' ? '🌧️' : tInfo.icon;
     const unreadCount = s.messages.filter((m) => m.unread).length;
+    const notepadTasks = this.getTodayNotepadTasks();
 
     const gauges = [
       { icon: HUD_SVG.hunger, label: 'Lapar', val: s.stats.lapar, color: '#e59a3c' },
@@ -606,14 +886,7 @@ export class GameUI {
     ];
 
     const isTown = s.location === 'town';
-    const isBuilding =
-      s.location === 'konbini' ||
-      s.location === 'warehouse' ||
-      s.location === 'cafe' ||
-      s.location === 'clinic' ||
-      s.location === 'station' ||
-      s.location === 'cityhall' ||
-      s.location === 'laundry';
+    const isBuilding = s.location in BUILDING_INTERIORS;
     const buildingDef = isBuilding ? BUILDING_INTERIORS[s.location as BuildingInteriorId] : null;
     const hudPlaceTag = isTown
       ? 'KOTA TOKYO'
@@ -666,21 +939,55 @@ export class GameUI {
           </div>
         </div>
 
-        <div class="hud-right">
+        <div class="hud-right" style="align-items:flex-start;">
           <button class="btn btn-icon" data-action="toggle-bgm" title="${s.bgmEnabled ? 'Matikan Musik Cozy' : 'Nyalakan Musik Cozy'}">${s.bgmEnabled ? '🎵' : '🎶'}</button>
           <button class="btn btn-icon" data-action="toggle-sound" title="Suara SFX">${s.soundEnabled ? '🔊' : '🔇'}</button>
-          <div class="calendar-card">
-            <div class="calendar-top">
-              <span>${dayName}</span>
-              <span>${hudPlaceTag}</span>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;">
+            <div class="calendar-card">
+              <div class="calendar-top">
+                <span>${dayName}</span>
+                <span>${hudPlaceTag}</span>
+              </div>
+              <div class="calendar-body">
+                <span>${weatherIcon} ${tInfo.label}</span>
+                <span>${tInfo.clock}</span>
+              </div>
             </div>
-            <div class="calendar-body">
-              <span>${weatherIcon} ${tInfo.label}</span>
-              <span>${tInfo.clock}</span>
-            </div>
+            ${
+              s.screen === 'playing'
+                ? `<div class="notepad-card">
+                    <button class="notepad-head" data-action="toggle-notepad">
+                      <span>📝 Hari ini</span>
+                      <span>${this.notepadCollapsed ? '▸' : '▾'}</span>
+                    </button>
+                    ${
+                      this.notepadCollapsed
+                        ? ''
+                        : `<div class="notepad-list">
+                            ${notepadTasks
+                              .map(
+                                (t) => `
+                                <button class="notepad-item" data-action="notepad-task" data-target="${t.target}">
+                                  <span>${t.icon}</span>
+                                  <span>${t.text}</span>
+                                </button>
+                              `
+                              )
+                              .join('')}
+                          </div>`
+                    }
+                  </div>`
+                : ''
+            }
           </div>
         </div>
       </div>
+
+      ${
+        this.monologueText && !this.activeModal && !s.endingReached
+          ? `<button class="monologue-pill" data-action="dismiss-monologue" title="Ketuk untuk tutup">💭 ${this.monologueText}</button>`
+          : ''
+      }
 
       <div class="hud-bottom">
         <div class="hint-banner">
@@ -694,10 +1001,10 @@ export class GameUI {
           </button>
           <button class="btn btn-sm" data-action="open-vocab">📖 Kosakata</button>
           <button class="btn btn-sm" data-action="open-diary">📔 Jurnal</button>
+          <button class="btn btn-sm" data-action="open-town-map">🗺️ Peta</button>
           ${
             isTown
-              ? `<button class="btn btn-sm" data-action="open-town-map">🗺️ Peta</button>
-                 <button class="btn btn-sm btn-primary" data-action="go-home">🏠 Masuk Kamar</button>`
+              ? `<button class="btn btn-sm btn-primary" data-action="go-home">🏠 Masuk Kamar</button>`
               : isBuilding
                 ? `<button class="btn btn-sm btn-primary" data-action="walk-exit">🚪 Keluar ke Kota</button>`
                 : `<button class="btn btn-sm btn-primary" data-action="walk-door">🚪 Keluar ke Kota</button>`
@@ -749,6 +1056,10 @@ export class GameUI {
         return renderFreelanceBuilderHTML(this.state, m);
       case 'flashcard_quiz':
         return renderFlashcardQuizHTML(m);
+      case 'ramen_rush':
+        return renderRamenRushHTML(this.state, m);
+      case 'color_mix':
+        return renderColorMixHTML(this.state, m);
       case 'story_event':
         return renderStoryEventHTML(this.state, m);
       case 'event_notice':
@@ -815,13 +1126,16 @@ export class GameUI {
             <button class="btn btn-primary option-btn" data-action="start-flashcard">
               🃏 Latihan Flashcard Bahasa Jepang — 3 Soal (+15–30 XP Bahasa, buka kosakata, -10 Energi)
             </button>
-            <button class="btn btn-sage option-btn" data-action="study-jp">
+            <button class="btn btn-sage option-btn" data-action="start-color-mix">
+              🎨 Racik Warna Tema Jepang (Mini-Game 5 Botol · ¥1.200–¥2.400, +12 XP, +6 Mental)
+            </button>
+            <button class="btn option-btn" data-action="study-jp">
               📚 Belajar Mandiri & Catat 1 Kosakata Baru (+${hasPoster ? 23 : 18} XP Bahasa, -15 Energi)
             </button>
             ${
               this.state.path === 'freelance'
                 ? `<button class="btn option-btn" data-action="start-work" ${this.state.workedToday ? 'disabled' : ''}>
-                    🎨 ${this.state.workedToday ? 'Sudah menyelesaikan proyek hari ini' : 'Buka Brief Klien Freelance (Minigame Susun Spesifikasi)'}
+                    💼 ${this.state.workedToday ? 'Sudah menyelesaikan proyek hari ini' : 'Buka Brief Klien Freelance (Minigame Susun Spesifikasi)'}
                   </button>`
                 : ''
             }
@@ -1059,30 +1373,62 @@ export class GameUI {
   }
 
   private renderTownMapModal(): string {
+    const f = this.mapFilter;
+    const matchesFilter = (lm: TownLandmark): boolean => {
+      if (f === 'all') return true;
+      if (f === 'kerja') return ['warehouse', 'cafe', 'ramen', 'postoffice'].includes(lm.kind);
+      if (f === 'makan') return ['konbini', 'ramen', 'bakery', 'vending', 'cafe'].includes(lm.kind);
+      if (f === 'warga') return ['apartment', 'cityhall', 'station', 'clinic', 'laundry', 'postoffice', 'signpost'].includes(lm.kind);
+      if (f === 'santai') return ['park', 'sento', 'bookstore', 'cat'].includes(lm.kind);
+      return true;
+    };
+    const list = TOWN_LANDMARKS.filter(matchesFilter);
+    const tabs: { id: typeof f; label: string }[] = [
+      { id: 'all', label: `Semua (${TOWN_LANDMARKS.length})` },
+      { id: 'kerja', label: '💼 Kerja & Baito' },
+      { id: 'makan', label: '🍜 Makan & Belanja' },
+      { id: 'warga', label: '🏛️ Layanan' },
+      { id: 'santai', label: '🐾 Santai & Kucing' },
+    ];
+
     return `
       <div class="modal-backdrop">
         <div class="parchment-modal">
           <div class="modal-header">
             <div>
               <h2>🗺️ Peta Cepat Lingkungan Sakura</h2>
-              <p class="modal-subtitle">Pilih lokasi mana pun — Raka akan berjalan menyusuri trotoar & zebra cross ke sana.</p>
+              <p class="modal-subtitle">Bisa dibuka dari mana saja — Raka akan keluar otomatis & berjalan ke lokasi pilihanmu.</p>
             </div>
             <button class="btn btn-sm" data-action="close-modal">✕</button>
           </div>
 
+          <div class="map-filter-bar">
+            ${tabs
+              .map(
+                (t) => `
+                <button class="btn btn-sm ${f === t.id ? 'btn-primary' : ''}" data-action="map-filter" data-filter="${t.id}">
+                  ${t.label}
+                </button>
+              `
+              )
+              .join('')}
+          </div>
+
           <div class="cards-grid-2">
-            ${TOWN_LANDMARKS.map(
-              (lm) => `
-              <button class="choice-card" data-action="town-walk-to" data-lm="${lm.id}">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <span style="font-size:24px;">${lm.icon}</span>
-                  <span style="font-size:12px;font-weight:800;color:var(--teal);">${lm.jpSign}</span>
-                </div>
-                <h3>${lm.name}</h3>
-                <p>${lm.actionLabel}</p>
-              </button>
-            `
-            ).join('')}
+            ${list
+              .map(
+                (lm) => `
+                <button class="choice-card" data-action="town-walk-to" data-lm="${lm.id}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-size:24px;">${lm.icon}</span>
+                    <span style="font-size:12px;font-weight:800;color:var(--teal);">${lm.jpSign}</span>
+                  </div>
+                  <h3>${lm.name}</h3>
+                  <p>${lm.actionLabel}</p>
+                </button>
+              `
+              )
+              .join('')}
           </div>
         </div>
       </div>
@@ -1253,6 +1599,9 @@ export class GameUI {
               <button class="btn btn-primary option-btn" data-action="cafe-coffee" ${s.yen < 350 ? 'disabled' : ''}>
                 ☕ Pesan Kopi Hangat & Ngobrol Singkat (¥350 · +14 Mental, +12 Energi, +8 XP Bahasa)
               </button>
+              <button class="btn btn-sage option-btn" data-action="start-color-mix">
+                🎨 Latihan Racik Warna Poster Kafe (Mini-Game 5 Botol · ¥1.200–¥2.400)
+              </button>
               ${
                 s.path !== 'freelance'
                   ? `<button class="btn option-btn" data-action="switch-and-work" data-target-path="freelance">
@@ -1360,7 +1709,7 @@ export class GameUI {
           <div class="modal-header">
             <div>
               <h2>📱 Ponsel ${s.playerName}</h2>
-              <p class="modal-subtitle">Pesan masuk, telepon keluarga, kirim uang (仕送り), dan kode save.</p>
+              <p class="modal-subtitle">Pesan masuk, grup teman, telepon keluarga, kirim uang (仕送り), dan kode save.</p>
             </div>
             <button class="btn btn-sm" data-action="close-modal">✕</button>
           </div>
@@ -1388,6 +1737,23 @@ export class GameUI {
                   <div style="font-size:14px;line-height:1.5;">
                     ${msg.jpId ? formatSentenceWithVocab(s, msg.text, [msg.jpId]) : msg.text}
                   </div>
+                  ${
+                    msg.repliedText
+                      ? `<div class="msg-replied-bubble">💬 ${msg.repliedText}</div>`
+                      : msg.replyChoices && msg.replyChoices.length > 0
+                        ? `<div class="msg-reply-row">
+                            ${msg.replyChoices
+                              .map(
+                                (rc, idx) => `
+                                <button class="btn btn-sm btn-sage" data-action="reply-chat" data-msg-id="${msg.id}" data-reply-idx="${idx}">
+                                  ${rc.label}
+                                </button>
+                              `
+                              )
+                              .join('')}
+                          </div>`
+                        : ''
+                  }
                 </div>
               `
               )
@@ -1395,7 +1761,13 @@ export class GameUI {
           </div>
 
           <div class="modal-footer">
-            <button class="btn btn-sm" style="color:var(--coral);" data-action="reset-game">🗑️ Mulai Ulang dari Hari 1</button>
+            <button
+              class="btn btn-sm"
+              style="${this.confirmResetPending ? 'background:#fde4d4;border-color:var(--coral);color:#8f2d1b;' : 'color:var(--coral);'}"
+              data-action="reset-game-inline"
+            >
+              ${this.confirmResetPending ? '⚠️ Ketuk lagi — progres akan hilang' : '🗑️ Mulai Ulang dari Hari 1'}
+            </button>
             <button class="btn btn-sm btn-primary" data-action="close-modal">Tutup Ponsel</button>
           </div>
         </div>
@@ -1449,37 +1821,82 @@ export class GameUI {
   private renderDiaryModal(): string {
     const s = this.state;
     const rank = getCareerRankInfo(s.path, s.workCount);
+    const isCats = this.diaryTab === 'cats';
     return `
       <div class="modal-backdrop">
-        <div class="parchment-modal" style="max-width:580px;">
+        <div class="parchment-modal" style="max-width:600px;">
           <div class="modal-header">
             <div>
-              <h2>📔 Buku Harian Perjalanan ${s.playerName} (日記)</h2>
+              <h2>📔 Buku Harian & Album Kucing ${s.playerName}</h2>
               <p class="modal-subtitle">
-                Hari ${s.day} · ${s.diaryEntries.length} catatan kenangan · Karier: Rank ${rank.rank} (${rank.label})
+                Hari ${s.day} · ${s.diaryEntries.length} catatan · 🐾 ${s.catsFound.length}/4 Kucing · Rank ${rank.rank} (${rank.label})
               </p>
             </div>
             <button class="btn btn-sm" data-action="close-modal">✕</button>
           </div>
 
-          <div class="diary-list">
-            ${s.diaryEntries
-              .map(
-                (entry) => `
-                <div class="diary-entry">
-                  <div class="diary-head">
-                    <strong>${entry.icon} ${entry.title}</strong>
-                    <span class="diary-day-pill">Hari ${entry.day}</span>
-                  </div>
-                  <p style="margin:0;font-size:13.5px;line-height:1.5;color:var(--ink-soft);">${entry.note}</p>
-                </div>
-              `
-              )
-              .join('')}
+          <div class="map-filter-bar">
+            <button class="btn btn-sm ${!isCats ? 'btn-primary' : ''}" data-action="diary-tab" data-tab="notes">
+              📔 Catatan Harian (${s.diaryEntries.length})
+            </button>
+            <button class="btn btn-sm ${isCats ? 'btn-primary' : ''}" data-action="diary-tab" data-tab="cats">
+              🐾 Album Kucing Sakura (${s.catsFound.length}/4)
+            </button>
           </div>
 
+          ${
+            isCats
+              ? `
+                <p style="font-size:13px;color:var(--ink-soft);margin:0 0 8px;">
+                  Temui dan elus ke-4 kucing ramah di Lingkungan Sakura untuk melengkapi <strong>ねこアルバム</strong> dan meraih bonus +15 Mental!
+                </p>
+                <div class="cat-album-grid">
+                  ${SAKURA_CAT_LIST.map((cat) => {
+                    const found = s.catsFound.includes(cat.id);
+                    return `
+                      <div class="cat-card ${found ? '' : 'locked'}">
+                        <div class="cat-swatch" style="background:${found ? cat.coatColor : '#d9ccb6'};">
+                          ${found ? '🐈' : '❓'}
+                        </div>
+                        <div style="flex:1;min-width:0;">
+                          <div style="font-size:14px;font-weight:900;">
+                            ${found ? `${cat.name} · ${cat.jpName}` : `??? (${cat.name})`}
+                          </div>
+                          <div style="font-size:12px;color:var(--teal);font-weight:800;margin-top:2px;">
+                            📍 ${cat.spot}
+                          </div>
+                          <p style="margin:5px 0 0;font-size:12.5px;line-height:1.45;color:var(--ink-soft);">
+                            ${found ? cat.bio : 'Belum ditemui — coba cari lewat 🗺️ Peta (tab Santai & Kucing) lalu sapa ia!'}
+                          </p>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `
+              : `
+                <div class="diary-list">
+                  ${s.diaryEntries
+                    .map(
+                      (entry) => `
+                      <div class="diary-entry">
+                        <div class="diary-head">
+                          <strong>${entry.icon} ${entry.title}</strong>
+                          <span class="diary-day-pill">Hari ${entry.day}</span>
+                        </div>
+                        <p style="margin:0;font-size:13.5px;line-height:1.5;color:var(--ink-soft);">${entry.note}</p>
+                      </div>
+                    `
+                    )
+                    .join('')}
+                </div>
+              `
+          }
+
           <div class="modal-footer">
-            <span style="font-size:12px;color:var(--ink-soft);">Setiap momen penting, promosi karier, & pilihan ceritamu tercatat otomatis di sini.</span>
+            <span style="font-size:12px;color:var(--ink-soft);">
+              ${isCats ? 'Kucing Sakura bisa langsung dikunjungi lewat 🗺️ Peta → Santai & Kucing.' : 'Setiap momen penting, promosi karier, & pertemuan kucing tercatat otomatis di sini.'}
+            </span>
             <button class="btn btn-sm btn-primary" data-action="close-modal">Tutup Jurnal</button>
           </div>
         </div>
@@ -1721,7 +2138,8 @@ export class GameUI {
             body: `Tagihan sewa kamar ¥${s.rentAmount.toLocaleString('id-ID')} sudah otomatis terbayar. Kamu aman untuk 7 hari ke depan!`,
           });
         } else {
-          this.showToast(`Selamat pagi! Memasuki Hari ${s.day}${s.weather === 'hujan' ? ' (🌧️ Hujan)' : ''}.`);
+          const dreamPart = s.lastDreamText ? ` 💭 ${s.lastDreamText}` : '';
+          this.showToast(`Selamat pagi, Hari ${s.day}${s.weather === 'hujan' ? ' (🌧️ Hujan)' : ''}!${dreamPart}`);
           this.callbacks.onBubble(s.weather === 'hujan' ? 'Hujan di luar jendela 🌧️' : 'Pagi baru di Jepang ☀️');
           this.checkAndTriggerMorningEvent();
         }
@@ -2090,6 +2508,7 @@ export class GameUI {
             bondMentor: bond,
           });
           s.workedToday = true;
+          const stampInfo = advanceStampCard(s);
           this.activeModal.finished = {
             yen,
             bonusNote: bonusParts.join(' · '),
@@ -2099,6 +2518,7 @@ export class GameUI {
             promotedLabel: prog.promotedTo
               ? `Rank ${prog.promotedTo.rank} — ${prog.promotedTo.label} (${prog.promotedTo.jpTitle})`
               : undefined,
+            stampInfo,
           };
         }
         saveGame(s);
@@ -2165,6 +2585,7 @@ export class GameUI {
           bondMentor: bond,
         });
         s.workedToday = true;
+        const stampInfo = advanceStampCard(s);
         if (matched >= 2) cozyAudio.playSuccess();
         else cozyAudio.playAwkward();
 
@@ -2179,6 +2600,7 @@ export class GameUI {
           promotedLabel: prog.promotedTo
             ? `Rank ${prog.promotedTo.rank} — ${prog.promotedTo.label} (${prog.promotedTo.jpTitle})`
             : undefined,
+          stampInfo,
         };
         saveGame(s);
         this.render();
@@ -2471,6 +2893,237 @@ export class GameUI {
         this.openModal({ type: 'cityhall_reg', translated: true });
         this.showToast('Domisili & Asuransi aktif! +¥2.000 tunjangan adaptasi & diskon Klinik 58%!');
         this.callbacks.onBubble('Resmi jadi warga Sakura! 🏛️');
+        break;
+      }
+      case 'toggle-notepad': {
+        cozyAudio.playTap();
+        this.notepadCollapsed = !this.notepadCollapsed;
+        this.render();
+        break;
+      }
+      case 'notepad-task': {
+        const target = el.dataset.target;
+        if (!target) return;
+        cozyAudio.playTap();
+        if (target === 'open_cats') {
+          this.diaryTab = 'cats';
+          this.openModal({ type: 'diary' });
+        } else {
+          this.callbacks.onQuickWalkTo(target);
+        }
+        break;
+      }
+      case 'dismiss-monologue': {
+        this.monologueText = null;
+        this.render();
+        break;
+      }
+      case 'map-filter': {
+        const filter = el.dataset.filter as 'all' | 'kerja' | 'makan' | 'warga' | 'santai' | undefined;
+        if (filter) {
+          cozyAudio.playTap();
+          this.mapFilter = filter;
+          this.render();
+        }
+        break;
+      }
+      case 'diary-tab': {
+        const tab = el.dataset.tab as 'notes' | 'cats' | undefined;
+        if (tab) {
+          cozyAudio.playTap();
+          this.diaryTab = tab;
+          this.render();
+        }
+        break;
+      }
+      case 'reply-chat': {
+        const msgId = el.dataset.msgId;
+        const idx = Number(el.dataset.replyIdx);
+        const msg = s.messages.find((m) => m.id === msgId);
+        const choice = msg?.replyChoices?.[idx];
+        if (!msg || !choice || msg.repliedText) return;
+        cozyAudio.playSuccess();
+        msg.repliedText = choice.replyToast;
+        applyStatDelta(s, { mental: choice.mentalDelta });
+        saveGame(s);
+        this.showToast(`Membalas grup teman! (+${choice.mentalDelta} Mental 💬)`);
+        this.render();
+        break;
+      }
+      case 'reset-game-inline': {
+        if (!this.confirmResetPending) {
+          cozyAudio.playTap();
+          this.confirmResetPending = true;
+          this.render();
+          return;
+        }
+        cozyAudio.playTap();
+        clearSave();
+        const fresh = createInitialState();
+        fresh.screen = 'title';
+        fresh.soundEnabled = s.soundEnabled;
+        fresh.bgmEnabled = s.bgmEnabled;
+        this.confirmResetPending = false;
+        this.activeModal = null;
+        this.callbacks.onStateReplaced(fresh);
+        break;
+      }
+      case 'ramen-toggle': {
+        if (this.activeModal?.type !== 'ramen_rush' || this.activeModal.finished) return;
+        const ingId = el.dataset.ing as RamenIngredient['id'] | undefined;
+        if (!ingId) return;
+        cozyAudio.playTap();
+        const idx = this.activeModal.bowl.indexOf(ingId);
+        if (idx >= 0) {
+          this.activeModal.bowl.splice(idx, 1);
+        } else {
+          this.activeModal.bowl.push(ingId);
+        }
+        this.render();
+        break;
+      }
+      case 'ramen-clear': {
+        if (this.activeModal?.type !== 'ramen_rush' || this.activeModal.finished) return;
+        cozyAudio.playTap();
+        this.activeModal.bowl = [];
+        this.activeModal.feedback = 'Mangkuk dikosongkan — silakan racik ulang dengan santai!';
+        this.render();
+        break;
+      }
+      case 'ramen-serve': {
+        if (this.activeModal?.type !== 'ramen_rush' || this.activeModal.finished) return;
+        const required = [...this.activeModal.currentOrder.items].sort();
+        const chosen = [...this.activeModal.bowl].sort();
+        const isExact =
+          required.length === chosen.length && required.every((item, i) => item === chosen[i]);
+        if (isExact) {
+          cozyAudio.playSuccess();
+          this.activeModal.servedCount += 1;
+          const tip = this.activeModal.servedCount >= 2 ? 80 : 50;
+          this.activeModal.tipYen += tip;
+          this.activeModal.bowl = [];
+          this.activeModal.currentOrder = pickNextRamenOrder(this.activeModal.currentOrder.jpCall);
+          this.activeModal.feedback = `✨ Oishii! Pelanggan tersenyum puas! (+¥260 + tip ¥${tip})`;
+        } else {
+          cozyAudio.playAwkward();
+          this.activeModal.feedback =
+            '😅 Ups, bahan di mangkuk belum cocok dengan pesanan! Coba cek chip pesanan lalu racik ulang (tanpa denda).';
+        }
+        this.render();
+        break;
+      }
+      case 'end-ramen-early': {
+        if (this.activeModal?.type !== 'ramen_rush' || this.activeModal.finished) return;
+        this.finalizeRamenRush();
+        break;
+      }
+      case 'finish-ramen-rush': {
+        cozyAudio.playTap();
+        const wrap = advanceTimeBlock(s);
+        this.closeModal();
+        this.callbacks.onBubble('Otsukaresama dari Kedai Ramen! 🍜');
+        if (wrap.wrappedDay) {
+          this.callbacks.onSyncLocationAfterSleep();
+          this.checkAndTriggerMorningEvent();
+        }
+        break;
+      }
+      case 'start-color-mix': {
+        if (s.stats.energi < 12) {
+          cozyAudio.playAwkward();
+          this.showToast('Energi terlalu rendah (<12%) untuk meracik warna. Istirahat sebentar ya!');
+          return;
+        }
+        this.openModal(buildColorMixState());
+        break;
+      }
+      case 'color-drop': {
+        if (this.activeModal?.type !== 'color_mix' || this.activeModal.finished) return;
+        const colorId = el.dataset.color as PaintBottle['id'] | undefined;
+        if (!colorId || this.activeModal.drops.length >= 6) return;
+        cozyAudio.playTap();
+        this.activeModal.drops.push(colorId);
+        const target = COLOR_TARGETS[this.activeModal.targetIndex];
+        const mixed = computeMixedColor(this.activeModal.drops);
+        const sim = computeColorSimilarity(mixed.rgb, target.rgb);
+        this.activeModal.feedback =
+          sim >= 82
+            ? `✨ Mantap (${sim}%)! Warna ${target.name} sudah pas — klik Kirim Warna!`
+            : `Kecocokan saat ini ${sim}%. Coba tambah tetes lain atau klik Ulangi.`;
+        this.render();
+        break;
+      }
+      case 'color-reset': {
+        if (this.activeModal?.type !== 'color_mix' || this.activeModal.finished) return;
+        cozyAudio.playTap();
+        this.activeModal.drops = [];
+        this.activeModal.feedback = 'Palet dibersihkan — silakan teteskan tinta dari awal!';
+        this.render();
+        break;
+      }
+      case 'color-submit':
+      case 'color-skip': {
+        if (this.activeModal?.type !== 'color_mix' || this.activeModal.finished) return;
+        const target = COLOR_TARGETS[this.activeModal.targetIndex];
+        if (action === 'color-submit') {
+          const mixed = computeMixedColor(this.activeModal.drops);
+          const sim = computeColorSimilarity(mixed.rgb, target.rgb);
+          if (sim >= 82) {
+            cozyAudio.playSuccess();
+            this.activeModal.matchedCount += 1;
+            this.activeModal.feedback = `🎉 ${target.name} (${target.jpName}) berhasil diracik!`;
+          } else {
+            return;
+          }
+        } else {
+          cozyAudio.playTap();
+          this.activeModal.feedback = `Tidak apa-apa, lanjut ke palet Jepang berikutnya!`;
+        }
+
+        if (this.activeModal.targetIndex < COLOR_TARGETS.length - 1) {
+          this.activeModal.targetIndex += 1;
+          this.activeModal.drops = [];
+        } else {
+          const matched = this.activeModal.matchedCount;
+          const baseYen = 1200;
+          const matchYen = matched * 400;
+          const totalYen = baseYen + matchYen;
+          const xp = 12;
+          const mental = 6;
+          learnVocab(s, 'wafuu');
+          learnVocab(s, 'shinpuru');
+          applyStatDelta(s, {
+            yen: totalYen,
+            bahasaXp: xp,
+            energi: -12,
+            mental,
+          });
+          this.activeModal.finished = {
+            baseYen,
+            matchYen,
+            totalYen,
+            xp,
+            mental,
+            summary:
+              matched === COLOR_TARGETS.length
+                ? 'Sempurna 3/3! Palet Sakura, Matcha, dan Senja Tokyo racikanmu dipuji pelanggan Kafe Kissa!'
+                : 'Sesi racik warna yang menenangkan! Kamu tetap menerima honor latihan dan kosakata desain Jepang.',
+          };
+          cozyAudio.playSuccess();
+          saveGame(s);
+        }
+        this.render();
+        break;
+      }
+      case 'finish-color-mix': {
+        cozyAudio.playTap();
+        const wrap = advanceTimeBlock(s);
+        this.closeModal();
+        this.callbacks.onBubble('Palet warna Jepang keren! 🎨');
+        if (wrap.wrappedDay) {
+          this.callbacks.onSyncLocationAfterSleep();
+          this.checkAndTriggerMorningEvent();
+        }
         break;
       }
       case 'reset-game': {

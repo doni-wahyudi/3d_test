@@ -5,7 +5,23 @@ export type BuildingInteriorId =
   | 'clinic'
   | 'station'
   | 'cityhall'
-  | 'laundry';
+  | 'laundry'
+  | 'bookstore'
+  | 'postoffice'
+  | 'ramen'
+  | 'bakery'
+  | 'sento';
+
+export interface InteriorNpcVisual {
+  name: string;
+  gx: number;
+  gy: number;
+  shirtColor: string;
+  apronColor?: string;
+  hairColor: string;
+  capColor?: string;
+  hasGlasses?: boolean;
+}
 
 export interface InteriorObject {
   id: string;
@@ -27,7 +43,18 @@ export interface InteriorObject {
     | 'cityhall_counter'
     | 'cityhall_info'
     | 'laundry_wash'
-    | 'laundry_hana';
+    | 'laundry_hana'
+    | 'bookstore_browse'
+    | 'bookstore_staff'
+    | 'postoffice_counter'
+    | 'postoffice_info'
+    | 'ramen_order'
+    | 'ramen_rush'
+    | 'ramen_menu'
+    | 'bakery_buy'
+    | 'bakery_staff'
+    | 'sento_bath'
+    | 'sento_staff';
   name: string;
   icon: string;
   actionLabel: string;
@@ -49,14 +76,8 @@ export interface BuildingInteriorDef {
   spawnY: number;
   exitTownX: number;
   exitTownY: number;
-  npc: {
-    name: string;
-    gx: number;
-    gy: number;
-    shirtColor: string;
-    apronColor?: string;
-    hairColor: string;
-  };
+  npc: InteriorNpcVisual;
+  extraNpcs?: InteriorNpcVisual[];
   objects: InteriorObject[];
 }
 
@@ -79,6 +100,16 @@ export const BUILDING_INTERIORS: Record<BuildingInteriorId, BuildingInteriorDef>
       apronColor: '#2f6f57',
       hairColor: '#2d2320',
     },
+    extraNpcs: [
+      {
+        name: 'Staf Rak',
+        gx: 1.25,
+        gy: 0.72,
+        shirtColor: '#f5efe4',
+        apronColor: '#2f6f57',
+        hairColor: '#3a2b24',
+      },
+    ],
     objects: [
       {
         id: 'konbini_shelf',
@@ -288,6 +319,16 @@ export const BUILDING_INTERIORS: Record<BuildingInteriorId, BuildingInteriorDef>
       apronColor: '#6fa38c',
       hairColor: '#362d2a',
     },
+    extraNpcs: [
+      {
+        name: 'Perawat',
+        gx: 3.1,
+        gy: 1.05,
+        shirtColor: '#f2faf6',
+        apronColor: '#8ab8a0',
+        hairColor: '#3b2b24',
+      },
+    ],
     objects: [
       {
         id: 'clinic_desk',
@@ -361,7 +402,18 @@ export const BUILDING_INTERIORS: Record<BuildingInteriorId, BuildingInteriorDef>
       shirtColor: '#2c415e',
       apronColor: '#e5bd4b',
       hairColor: '#2a2422',
+      capColor: '#1f3047',
     },
+    extraNpcs: [
+      {
+        name: 'Penjaga Gerbang',
+        gx: 1.75,
+        gy: 3.45,
+        shirtColor: '#2c415e',
+        hairColor: '#2b2421',
+        capColor: '#1f3047',
+      },
+    ],
     objects: [
       {
         id: 'station_ticket',
@@ -436,6 +488,16 @@ export const BUILDING_INTERIORS: Record<BuildingInteriorId, BuildingInteriorDef>
       apronColor: '#f7f3eb',
       hairColor: '#2e2420',
     },
+    extraNpcs: [
+      {
+        name: 'Satpam Balai',
+        gx: 2.15,
+        gy: 4.5,
+        shirtColor: '#364d6b',
+        hairColor: '#26201e',
+        capColor: '#24364d',
+      },
+    ],
     objects: [
       {
         id: 'cityhall_counter',
@@ -487,7 +549,7 @@ export const BUILDING_INTERIORS: Record<BuildingInteriorId, BuildingInteriorDef>
     welcomeBubble: 'Hangat dan wangi sabun cuci! 🧺',
     spawnX: 4.1,
     spawnY: 4.2,
-    exitTownX: 6.4,
+    exitTownX: 6.2,
     exitTownY: 9.7,
     npc: {
       name: 'Obaachan Hana',
@@ -528,6 +590,329 @@ export const BUILDING_INTERIORS: Record<BuildingInteriorId, BuildingInteriorDef>
         id: 'exit_door',
         action: 'exit_town',
         name: 'Pintu Coin Laundry',
+        icon: '🚪',
+        actionLabel: 'Keluar ke Jalan Kota',
+        gx: 4.8,
+        gy: 4.1,
+        w: 1.0,
+        d: 1.3,
+        interactX: 4.2,
+        interactY: 4.4,
+      },
+    ],
+  },
+
+  // === 5 NEW ENTERABLE BUILDINGS WITH ORDINARY NON-STORY GUARDING NPCs ===
+  bookstore: {
+    id: 'bookstore',
+    name: 'Toko Buku Aoyama',
+    hudTag: 'TOKO BUKU',
+    jpName: '本屋',
+    welcomeBubble: 'Aroma kertas buku baru yang tenang 📚',
+    spawnX: 4.1,
+    spawnY: 4.2,
+    exitTownX: 20.5,
+    exitTownY: 5.8,
+    npc: {
+      name: 'Staf Toko',
+      gx: 4.15,
+      gy: 1.25,
+      shirtColor: '#f5efe4',
+      apronColor: '#3d634d',
+      hairColor: '#302520',
+      hasGlasses: true,
+    },
+    objects: [
+      {
+        id: 'bookstore_shelves',
+        action: 'bookstore_browse',
+        name: 'Rak Buku & Manga Lokal',
+        icon: '📚',
+        actionLabel: 'Baca Santai di Rak Buku (+6 XP, +4 Mental)',
+        gx: 0.7,
+        gy: 1.2,
+        w: 1.2,
+        d: 2.9,
+        interactX: 2.3,
+        interactY: 2.6,
+      },
+      {
+        id: 'bookstore_counter',
+        action: 'bookstore_staff',
+        name: 'Meja Kasir Toko Buku',
+        icon: '🧑‍💼',
+        actionLabel: 'Sapa Penjaga Toko Buku',
+        gx: 3.2,
+        gy: 0.9,
+        w: 2.0,
+        d: 1.2,
+        interactX: 4.0,
+        interactY: 2.4,
+      },
+      {
+        id: 'exit_door',
+        action: 'exit_town',
+        name: 'Pintu Toko Buku',
+        icon: '🚪',
+        actionLabel: 'Keluar ke Jalan Kota',
+        gx: 4.8,
+        gy: 4.1,
+        w: 1.0,
+        d: 1.3,
+        interactX: 4.2,
+        interactY: 4.4,
+      },
+    ],
+  },
+
+  postoffice: {
+    id: 'postoffice',
+    name: 'Kantor Pos Sakura',
+    hudTag: 'KANTOR POS',
+    jpName: '郵便局',
+    welcomeBubble: 'Kantor pos Jepang yang rapi & efisien 📮',
+    spawnX: 4.1,
+    spawnY: 4.2,
+    exitTownX: 23.4,
+    exitTownY: 6.0,
+    npc: {
+      name: 'Petugas Pos',
+      gx: 4.15,
+      gy: 1.2,
+      shirtColor: '#cf4d3a',
+      apronColor: '#f5efe4',
+      hairColor: '#2d2420',
+      capColor: '#b53c2b',
+    },
+    objects: [
+      {
+        id: 'postoffice_counter',
+        action: 'postoffice_counter',
+        name: 'Loket Kirim Kartu Pos',
+        icon: '📮',
+        actionLabel: 'Kirim Kartu Pos ke Ibu (¥120 · +8 Mental)',
+        gx: 3.1,
+        gy: 0.9,
+        w: 2.1,
+        d: 1.2,
+        interactX: 4.0,
+        interactY: 2.4,
+      },
+      {
+        id: 'postoffice_info',
+        action: 'postoffice_info',
+        name: 'Papan Tarif & Prangko',
+        icon: '🧾',
+        actionLabel: 'Lihat Daftar Ongkos Kirim (+4 XP)',
+        gx: 0.7,
+        gy: 1.7,
+        w: 1.0,
+        d: 1.8,
+        interactX: 2.1,
+        interactY: 2.6,
+      },
+      {
+        id: 'exit_door',
+        action: 'exit_town',
+        name: 'Pintu Kantor Pos',
+        icon: '🚪',
+        actionLabel: 'Keluar ke Jalan Kota',
+        gx: 4.8,
+        gy: 4.1,
+        w: 1.0,
+        d: 1.3,
+        interactX: 4.2,
+        interactY: 4.4,
+      },
+    ],
+  },
+
+  ramen: {
+    id: 'ramen',
+    name: 'Kedai Ramen Sakura',
+    hudTag: 'KEDAI RAMEN',
+    jpName: 'ラーメン',
+    welcomeBubble: 'Irasshaimase! Kuah kaldu hangat siap 🍜',
+    spawnX: 4.1,
+    spawnY: 4.2,
+    exitTownX: 21.6,
+    exitTownY: 9.7,
+    npc: {
+      name: 'Koki Ramen',
+      gx: 2.1,
+      gy: 1.1,
+      shirtColor: '#f8f2e6',
+      apronColor: '#b84232',
+      hairColor: '#29211e',
+      capColor: '#b84232',
+    },
+    objects: [
+      {
+        id: 'ramen_bar',
+        action: 'ramen_order',
+        name: 'Counter Ramen Panas',
+        icon: '🍜',
+        actionLabel: 'Pesan Shoyu Ramen (¥480 · +65 Kenyang, +12 Mental)',
+        gx: 0.8,
+        gy: 1.0,
+        w: 2.7,
+        d: 1.3,
+        interactX: 2.2,
+        interactY: 2.6,
+      },
+      {
+        id: 'ramen_menu',
+        action: 'ramen_menu',
+        name: 'Papan Menu Kayu',
+        icon: '📜',
+        actionLabel: 'Baca Papan Menu (+4 XP)',
+        gx: 3.9,
+        gy: 0.9,
+        w: 1.2,
+        d: 0.9,
+        interactX: 4.2,
+        interactY: 2.1,
+      },
+      {
+        id: 'ramen_rush_spot',
+        action: 'ramen_rush',
+        name: 'Meja Baito Jam Ramai',
+        icon: '🔥',
+        actionLabel: 'Bantu Jam Ramai Kedai Ramen (Mini-Game 45 dtk)',
+        gx: 0.7,
+        gy: 3.8,
+        w: 1.2,
+        d: 1.2,
+        interactX: 2.2,
+        interactY: 4.3,
+      },
+      {
+        id: 'exit_door',
+        action: 'exit_town',
+        name: 'Tirai Noren Kedai Ramen',
+        icon: '🚪',
+        actionLabel: 'Keluar ke Jalan Kota',
+        gx: 4.8,
+        gy: 4.1,
+        w: 1.0,
+        d: 1.3,
+        interactX: 4.2,
+        interactY: 4.4,
+      },
+    ],
+  },
+
+  bakery: {
+    id: 'bakery',
+    name: 'Toko Roti Pan-ya',
+    hudTag: 'TOKO ROTI',
+    jpName: 'パン屋',
+    welcomeBubble: 'Wangi roti melonpan baru keluar oven! 🍞',
+    spawnX: 4.1,
+    spawnY: 4.2,
+    exitTownX: 23.9,
+    exitTownY: 9.7,
+    npc: {
+      name: 'Penjual Roti',
+      gx: 4.15,
+      gy: 1.25,
+      shirtColor: '#fff8ec',
+      apronColor: '#d9934c',
+      hairColor: '#453028',
+      capColor: '#fff8ec',
+    },
+    objects: [
+      {
+        id: 'bakery_display',
+        action: 'bakery_buy',
+        name: 'Etalase Roti Hangat',
+        icon: '🥐',
+        actionLabel: 'Beli Melonpan Hangat (¥180 · +30 Kenyang, +8 Mental)',
+        gx: 0.7,
+        gy: 1.3,
+        w: 1.3,
+        d: 2.5,
+        interactX: 2.4,
+        interactY: 2.6,
+      },
+      {
+        id: 'bakery_counter',
+        action: 'bakery_staff',
+        name: 'Kasir Toko Roti',
+        icon: '👩🏻',
+        actionLabel: 'Sapa Penjual Roti',
+        gx: 3.3,
+        gy: 0.9,
+        w: 1.9,
+        d: 1.2,
+        interactX: 4.0,
+        interactY: 2.4,
+      },
+      {
+        id: 'exit_door',
+        action: 'exit_town',
+        name: 'Pintu Toko Roti',
+        icon: '🚪',
+        actionLabel: 'Keluar ke Jalan Kota',
+        gx: 4.8,
+        gy: 4.1,
+        w: 1.0,
+        d: 1.3,
+        interactX: 4.2,
+        interactY: 4.4,
+      },
+    ],
+  },
+
+  sento: {
+    id: 'sento',
+    name: 'Pemandian Umum Sento',
+    hudTag: 'SENTO 銭湯',
+    jpName: '銭湯',
+    welcomeBubble: 'Uap air panas yang menenangkan lelah ♨️',
+    spawnX: 4.1,
+    spawnY: 4.2,
+    exitTownX: 3.2,
+    exitTownY: 13.4,
+    npc: {
+      name: 'Penjaga Sento',
+      gx: 4.2,
+      gy: 1.2,
+      shirtColor: '#e8dcc8',
+      apronColor: '#4c7b96',
+      hairColor: '#c2beb8',
+    },
+    objects: [
+      {
+        id: 'sento_bath',
+        action: 'sento_bath',
+        name: 'Bak Air Panas (お風呂)',
+        icon: '♨️',
+        actionLabel: 'Berendam Air Panas (¥450 · +35 Energi, +22 Mental, +14 Sehat)',
+        gx: 0.7,
+        gy: 1.0,
+        w: 2.2,
+        d: 2.5,
+        interactX: 2.9,
+        interactY: 2.6,
+      },
+      {
+        id: 'sento_bandai',
+        action: 'sento_staff',
+        name: 'Meja Bandai Penjaga',
+        icon: '🧺',
+        actionLabel: 'Sapa Penjaga Sento',
+        gx: 3.5,
+        gy: 0.9,
+        w: 1.6,
+        d: 1.2,
+        interactX: 4.0,
+        interactY: 2.35,
+      },
+      {
+        id: 'exit_door',
+        action: 'exit_town',
+        name: 'Pintu Sento',
         icon: '🚪',
         actionLabel: 'Keluar ke Jalan Kota',
         gx: 4.8,

@@ -9,6 +9,22 @@ import type {
 } from '../types/game';
 import { JP_VOCAB, JP_VOCAB_LIST } from '../packs/jp/vocab';
 import { formatSentenceWithVocab, isVocabUnderstood } from '../engine/languageSystem';
+import {
+  COLOR_TARGETS,
+  computeColorSimilarity,
+  computeMixedColor,
+  PAINT_BOTTLES,
+  RAMEN_INGREDIENTS,
+  RAMEN_ORDER_POOL,
+  type PaintBottle,
+  type RamenCustomerOrder,
+  type RamenIngredient,
+} from '../packs/jp/cozyLife';
+
+export interface StampInfo {
+  completed: boolean;
+  count: number;
+}
 
 export interface KonbiniCashierModalState {
   type: 'konbini_cashier';
@@ -36,6 +52,7 @@ export interface ParcelSortModalState {
     bond: number;
     summary: string;
     promotedLabel?: string;
+    stampInfo?: StampInfo;
   };
 }
 
@@ -53,6 +70,43 @@ export interface FreelanceBuilderModalState {
     bond: number;
     feedback: string;
     promotedLabel?: string;
+    stampInfo?: StampInfo;
+  };
+}
+
+export interface RamenRushModalState {
+  type: 'ramen_rush';
+  timeLeft: number; // 45s shift, paused on 1st customer!
+  currentOrder: RamenCustomerOrder;
+  bowl: RamenIngredient['id'][];
+  servedCount: number;
+  tipYen: number;
+  feedback: string | null;
+  finished?: {
+    baseYen: number;
+    bowlYen: number;
+    tipYen: number;
+    totalYen: number;
+    xp: number;
+    mental: number;
+    stampInfo?: StampInfo;
+    summary: string;
+  };
+}
+
+export interface ColorMixModalState {
+  type: 'color_mix';
+  targetIndex: number;
+  drops: PaintBottle['id'][];
+  matchedCount: number;
+  feedback: string | null;
+  finished?: {
+    baseYen: number;
+    matchYen: number;
+    totalYen: number;
+    xp: number;
+    mental: number;
+    summary: string;
   };
 }
 
@@ -206,6 +260,27 @@ export function renderKonbiniCashierHTML(state: GameState, m: KonbiniCashierModa
   `;
 }
 
+function renderStampStripHTML(stampInfo?: StampInfo): string {
+  if (!stampInfo) return '';
+  const filled = stampInfo.completed ? 3 : stampInfo.count;
+  const dots = [0, 1, 2].map((i) => (i < filled ? '💮' : '⚪')).join(' ');
+  return `
+    <div class="stamp-strip">
+      <div>
+        <div>🎟️ Kartu Stempel (スタンプカード)</div>
+        <div style="font-size:11px;color:var(--ink-soft);">
+          ${
+            stampInfo.completed
+              ? '🎉 Penuh 3/3! Bonus +¥1.500 & 1× Onigiri Salmon gratis!'
+              : `Progres ${stampInfo.count}/3 — Penuh dapat +¥1.500 & Onigiri gratis`
+          }
+        </div>
+      </div>
+      <div class="stamp-dots">${dots}</div>
+    </div>
+  `;
+}
+
 export function renderParcelSortHTML(state: GameState, m: ParcelSortModalState): string {
   const total = m.parcels.length;
 
@@ -226,17 +301,25 @@ export function renderParcelSortHTML(state: GameState, m: ParcelSortModalState):
               : ''
           }
 
-          <div class="jp-dialogue-box" style="background:#eef8ec;border-color:var(--sage);">
-            <div class="jp-speaker">Senpai Sato</div>
-            <p style="margin:0;font-size:14.5px;line-height:1.55;">${m.finished.summary}</p>
-            <p style="margin:10px 0 0;font-size:13px;font-weight:800;color:var(--sage);">
-              +¥${m.finished.yen.toLocaleString('id-ID')} · +${m.finished.xp} XP Bahasa · +${m.finished.bond} Keakraban Senpai
-            </p>
+          <div class="receipt-card">
+            <div class="receipt-head">
+              <strong>レシート · SLIP SHIFT GUDANG SATO</strong>
+              <small>物流倉庫 給与明細 · Hari ${state.day}</small>
+            </div>
+            <div class="receipt-row"><span>Paket Disortir Tepat</span><span>${m.correctCount} / ${total}</span></div>
+            <div class="receipt-row"><span>XP Bahasa & Keakraban</span><span>+${m.finished.xp} XP · +${m.finished.bond} Senpai</span></div>
             ${
               m.finished.bonusNote
-                ? `<p style="margin:4px 0 0;font-size:12px;color:var(--teal);font-weight:700;">${m.finished.bonusNote}</p>`
+                ? `<div class="receipt-row" style="color:var(--teal);"><span>Bonus Karier & Streak</span><span>${m.finished.bonusNote}</span></div>`
                 : ''
             }
+            <div class="receipt-total"><span>TOTAL DITERIMA</span><span>+¥${m.finished.yen.toLocaleString('id-ID')}</span></div>
+            ${renderStampStripHTML(m.finished.stampInfo)}
+          </div>
+
+          <div class="jp-dialogue-box" style="background:#eef8ec;border-color:var(--sage);">
+            <div class="jp-speaker">Senpai Sato</div>
+            <p style="margin:0;font-size:14px;line-height:1.5;">${m.finished.summary}</p>
           </div>
 
           <div class="modal-footer">
@@ -343,17 +426,23 @@ export function renderFreelanceBuilderHTML(state: GameState, m: FreelanceBuilder
                   ? `<div class="rank-banner">🏅 NAIK JENJANG KARIER! Kini kamu: <strong>${m.result.promotedLabel}</strong></div>`
                   : ''
               }
-              <div class="jp-dialogue-box" style="background:${m.result.matched === m.result.total ? '#eef8ec' : '#fff3e8'};border-color:${m.result.matched === m.result.total ? 'var(--sage)' : 'var(--coral)'};">
-                <strong>Evaluasi Klien (${m.result.matched}/${m.result.total} spesifikasi cocok)</strong>
-                <p style="margin:6px 0 0;font-size:14px;line-height:1.5;">${m.result.feedback}</p>
-                <p style="margin:8px 0 0;font-size:13px;font-weight:800;color:var(--sage);">
-                  +¥${m.result.yen.toLocaleString('id-ID')} · +${m.result.xp} XP Bahasa · +${m.result.bond} Keakraban Klien
-                </p>
+              <div class="receipt-card">
+                <div class="receipt-head">
+                  <strong>レシート · INVOICE FREELANCE</strong>
+                  <small>${b.clientName} · Hari ${state.day}</small>
+                </div>
+                <div class="receipt-row"><span>Spesifikasi Cocok</span><span>${m.result.matched} / ${m.result.total}</span></div>
+                <div class="receipt-row"><span>XP Bahasa & Keakraban</span><span>+${m.result.xp} XP · +${m.result.bond} Klien</span></div>
                 ${
                   m.result.bonusNote
-                    ? `<p style="margin:4px 0 0;font-size:12px;color:var(--teal);font-weight:700;">${m.result.bonusNote}</p>`
+                    ? `<div class="receipt-row" style="color:var(--teal);"><span>Bonus Karier & Streak</span><span>${m.result.bonusNote}</span></div>`
                     : ''
                 }
+                <div class="receipt-total"><span>TOTAL DIBAYAR</span><span>+¥${m.result.yen.toLocaleString('id-ID')}</span></div>
+                ${renderStampStripHTML(m.result.stampInfo)}
+              </div>
+              <div class="jp-dialogue-box" style="background:${m.result.matched === m.result.total ? '#eef8ec' : '#fff3e8'};border-color:${m.result.matched === m.result.total ? 'var(--sage)' : 'var(--coral)'};">
+                <p style="margin:0;font-size:14px;line-height:1.5;">${m.result.feedback}</p>
               </div>
               <div class="modal-footer">
                 <span></span>
@@ -569,3 +658,281 @@ export function renderStoryEventHTML(state: GameState, m: StoryEventModalState):
     </div>
   `;
 }
+
+export function pickNextRamenOrder(prevCall?: string): RamenCustomerOrder {
+  const candidates = RAMEN_ORDER_POOL.filter((o) => o.jpCall !== prevCall);
+  const list = candidates.length > 0 ? candidates : RAMEN_ORDER_POOL;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+export function buildRamenRushState(): RamenRushModalState {
+  return {
+    type: 'ramen_rush',
+    timeLeft: 45,
+    currentOrder: RAMEN_ORDER_POOL[0],
+    bowl: [],
+    servedCount: 0,
+    tipYen: 0,
+    feedback: 'Pelanggan pertama ini waktu masih dijeda supaya kamu bisa santai memilih kuah & topping!',
+  };
+}
+
+export function renderRamenRushHTML(state: GameState, m: RamenRushModalState): string {
+  if (m.finished) {
+    return `
+      <div class="modal-backdrop">
+        <div class="parchment-modal" style="max-width:560px;">
+          <div class="modal-header">
+            <div>
+              <h2>🍜 Baito Kedai Ramen Selesai!</h2>
+              <p class="modal-subtitle">Mangkuk disajikan: <strong>${m.servedCount} porsi</strong> · Otsukaresama!</p>
+            </div>
+          </div>
+
+          <div class="receipt-card">
+            <div class="receipt-head">
+              <strong>レシート · SLIP BAITO RAMEN SAKURA</strong>
+              <small>ラーメンさくら · Hari ${state.day}</small>
+            </div>
+            <div class="receipt-row"><span>Upah Baito Dasar</span><span>¥${m.finished.baseYen.toLocaleString('id-ID')}</span></div>
+            <div class="receipt-row"><span>Bonus Penyajian (${m.servedCount} mangkuk)</span><span>¥${m.finished.bowlYen.toLocaleString('id-ID')}</span></div>
+            <div class="receipt-row"><span>Tip Senyum Pelanggan</span><span>¥${m.finished.tipYen.toLocaleString('id-ID')}</span></div>
+            <div class="receipt-row" style="color:var(--teal);"><span>XP Bahasa & Suasana Hati</span><span>+${m.finished.xp} XP · +${m.finished.mental} Mental</span></div>
+            <div class="receipt-total"><span>TOTAL DITERIMA</span><span>+¥${m.finished.totalYen.toLocaleString('id-ID')}</span></div>
+            ${renderStampStripHTML(m.finished.stampInfo)}
+          </div>
+
+          <div class="jp-dialogue-box" style="background:#eef8ec;border-color:var(--sage);">
+            <div class="jp-speaker">Koki Kedai Ramen</div>
+            <p style="margin:0;font-size:14px;line-height:1.5;">${m.finished.summary}</p>
+          </div>
+
+          <div class="modal-footer">
+            <span></span>
+            <button class="btn btn-primary" data-action="finish-ramen-rush">Selesai & Simpan →</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const pct = Math.max(0, Math.min(100, Math.round((m.timeLeft / 45) * 100)));
+  const urgent = m.servedCount > 0 && m.timeLeft <= 10;
+  const orderItems = m.currentOrder.items
+    .map((id) => RAMEN_INGREDIENTS.find((ing) => ing.id === id))
+    .filter((ing): ing is RamenIngredient => Boolean(ing));
+
+  return `
+    <div class="modal-backdrop">
+      <div class="parchment-modal" style="max-width:600px;">
+        <div class="modal-header">
+          <div>
+            <h2>🍜 Jam Ramai Kedai Ramen (ラーメン屋)</h2>
+            <p class="modal-subtitle">Mangkuk tersaji: <strong>${m.servedCount}</strong> · Pilih bahan persis seperti pesanan pelanggan</p>
+          </div>
+          <span class="queue-badge ${urgent ? 'urgent' : ''}">
+            ${m.servedCount === 0 ? '⏸️ Dipandu (45d)' : `⏱️ ${Math.ceil(m.timeLeft)} dtk`}
+          </span>
+        </div>
+
+        <div class="progress-bar-wrap" style="height:9px;">
+          <div class="progress-bar-fill ${urgent ? 'bar-urgent' : ''}" style="width:${pct}%"></div>
+        </div>
+
+        <div class="ramen-order-card">
+          <div class="ramen-order-avatar">${m.currentOrder.avatar}</div>
+          <div style="flex:1;min-width:0;">
+            <div class="jp-speaker">${m.currentOrder.customerName}</div>
+            <div style="font-size:16px;font-weight:900;color:var(--ink);">「${m.currentOrder.jpCall}」</div>
+            <div class="ramen-chip-row">
+              ${orderItems
+                .map(
+                  (ing) => `
+                  <span class="ramen-chip">
+                    <span>${ing.icon}</span>
+                    <span>${ing.jp}</span>
+                    <small style="color:var(--ink-soft);">(${ing.label})</small>
+                  </span>
+                `
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="ramen-bowl">
+          <div style="font-size:11.5px;font-weight:900;color:var(--ink-soft);margin-bottom:5px;">
+            🥣 Mangkuk Racikan Raka (${m.bowl.length} bahan):
+          </div>
+          ${
+            m.bowl.length === 0
+              ? `<div style="font-size:12.5px;color:var(--ink-soft);font-style:italic;">Ketuk bahan di bawah untuk mulai meracik...</div>`
+              : `<div class="ramen-chip-row" style="margin-top:0;">
+                  ${m.bowl
+                    .map((id) => {
+                      const ing = RAMEN_INGREDIENTS.find((x) => x.id === id);
+                      return ing
+                        ? `<span class="ramen-chip" style="background:#e2f5e6;border-color:var(--sage);">${ing.icon} ${ing.jp}</span>`
+                        : '';
+                    })
+                    .join('')}
+                </div>`
+          }
+        </div>
+
+        ${
+          m.feedback
+            ? `<div style="font-size:12.5px;font-weight:800;color:var(--teal);margin:6px 0;">${m.feedback}</div>`
+            : ''
+        }
+
+        <div class="ramen-grid">
+          ${RAMEN_INGREDIENTS.map((ing) => {
+            const selected = m.bowl.includes(ing.id);
+            return `
+              <button class="ramen-tile ${selected ? 'selected' : ''}" data-action="ramen-toggle" data-ing="${ing.id}">
+                <span class="ramen-tile-icon">${ing.icon}</span>
+                <span class="ramen-tile-jp">${ing.jp}</span>
+                <span class="ramen-tile-sub">${ing.label}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="modal-footer">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" data-action="ramen-clear">🔄 Kosongkan</button>
+            <button class="btn btn-sm" data-action="end-ramen-early">Selesai Shift</button>
+          </div>
+          <button class="btn btn-primary" data-action="ramen-serve" ${m.bowl.length === 0 ? 'disabled' : ''}>
+            🍜 Sajikan ke Pelanggan!
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function buildColorMixState(): ColorMixModalState {
+  return {
+    type: 'color_mix',
+    targetIndex: 0,
+    drops: [],
+    matchedCount: 0,
+    feedback: 'Teteskan hingga 6 tetes tinta untuk mencocokkan warna khas Jepang!',
+  };
+}
+
+export function renderColorMixHTML(state: GameState, m: ColorMixModalState): string {
+  if (m.finished) {
+    return `
+      <div class="modal-backdrop">
+        <div class="parchment-modal" style="max-width:560px;">
+          <div class="modal-header">
+            <div>
+              <h2>🎨 Sesi Racik Warna Selesai!</h2>
+              <p class="modal-subtitle">Warna cocok: <strong>${m.matchedCount} / ${COLOR_TARGETS.length}</strong> palet Jepang</p>
+            </div>
+          </div>
+
+          <div class="receipt-card">
+            <div class="receipt-head">
+              <strong>レシート · SLIP STUDIO WARNA SAKURA</strong>
+              <small>色作り練習 · Hari ${state.day}</small>
+            </div>
+            <div class="receipt-row"><span>Honor Latihan Dasar</span><span>¥${m.finished.baseYen.toLocaleString('id-ID')}</span></div>
+            <div class="receipt-row"><span>Bonus Palet Cocok (${m.matchedCount} × ¥400)</span><span>¥${m.finished.matchYen.toLocaleString('id-ID')}</span></div>
+            <div class="receipt-row" style="color:var(--teal);"><span>XP Bahasa & Suasana Hati</span><span>+${m.finished.xp} XP · +${m.finished.mental} Mental</span></div>
+            <div class="receipt-total"><span>TOTAL DITERIMA</span><span>+¥${m.finished.totalYen.toLocaleString('id-ID')}</span></div>
+          </div>
+
+          <div class="jp-dialogue-box" style="background:#eef8ec;border-color:var(--sage);">
+            <p style="margin:0;font-size:14px;line-height:1.5;">${m.finished.summary}</p>
+          </div>
+
+          <div class="modal-footer">
+            <span></span>
+            <button class="btn btn-primary" data-action="finish-color-mix">Simpan Karya →</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const target = COLOR_TARGETS[m.targetIndex];
+  const mixed = computeMixedColor(m.drops);
+  const similarity = m.drops.length === 0 ? 0 : computeColorSimilarity(mixed.rgb, target.rgb);
+  const isPass = similarity >= 82;
+
+  return `
+    <div class="modal-backdrop">
+      <div class="parchment-modal" style="max-width:590px;">
+        <div class="modal-header">
+          <div>
+            <h2>🎨 Racik Warna Tema Jepang (色作り)</h2>
+            <p class="modal-subtitle">Target <strong>${m.targetIndex + 1} / ${COLOR_TARGETS.length}</strong> · Cocok sejauh ini: ${m.matchedCount}</p>
+          </div>
+          <span class="queue-badge" style="${isPass ? 'background:#dff5e5;border-color:var(--sage);color:var(--sage);' : ''}">
+            ${m.drops.length === 0 ? 'Belum ditetes' : `Kecocokan ${similarity}%`}
+          </span>
+        </div>
+
+        <div class="color-swatch-row">
+          <div class="color-swatch-box">
+            <div class="color-swatch-fill" style="background:${target.hex};"></div>
+            <strong style="font-size:13.5px;">Target: ${target.name}</strong>
+            <div style="font-size:11.5px;color:var(--ink-soft);">${target.jpName}</div>
+          </div>
+          <div class="color-swatch-box">
+            <div class="color-swatch-fill" style="background:${mixed.hex};"></div>
+            <strong style="font-size:13.5px;">Racikan Raka</strong>
+            <div style="font-size:11.5px;color:${isPass ? 'var(--sage)' : 'var(--ink-soft)'};font-weight:800;">
+              ${isPass ? '✨ Sudah pas! Siap kirim' : `${m.drops.length} / 6 tetes tinta`}
+            </div>
+          </div>
+        </div>
+
+        <div class="jp-context-clue" style="margin:0 0 8px;">💡 ${target.hint}</div>
+
+        <div class="drop-slots">
+          ${Array.from({ length: 6 })
+            .map((_, idx) => {
+              const dropId = m.drops[idx];
+              const bottle = PAINT_BOTTLES.find((b) => b.id === dropId);
+              return `<span class="drop-dot" style="${bottle ? `background:${bottle.hex};` : ''}" title="${bottle ? bottle.label : 'Kosong'}"></span>`;
+            })
+            .join('')}
+        </div>
+
+        ${
+          m.feedback
+            ? `<div style="font-size:12.5px;font-weight:800;color:var(--teal);margin:6px 0;text-align:center;">${m.feedback}</div>`
+            : ''
+        }
+
+        <div class="paint-bottles">
+          ${PAINT_BOTTLES.map(
+            (b) => `
+              <button class="paint-btn" data-action="color-drop" data-color="${b.id}" ${m.drops.length >= 6 ? 'disabled' : ''}>
+                <span class="paint-cap" style="background:${b.hex};"></span>
+                <span>${b.jp}</span>
+                <span style="font-size:10.5px;color:var(--ink-soft);">${b.label}</span>
+              </button>
+            `
+          ).join('')}
+        </div>
+
+        <div class="modal-footer">
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm" data-action="color-reset" ${m.drops.length === 0 ? 'disabled' : ''}>🔄 Ulangi</button>
+            <button class="btn btn-sm" data-action="color-skip">Lewati →</button>
+          </div>
+          <button class="btn btn-primary" data-action="color-submit" ${isPass ? '' : 'disabled'}>
+            ${isPass ? '✨ Pas! Kirim Warna' : 'Capai ≥82% untuk Kirim'}
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+

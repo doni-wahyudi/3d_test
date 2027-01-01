@@ -8,6 +8,7 @@ import type {
   WeatherType,
 } from '../types/game';
 import { DAILY_STORY_EVENTS } from '../packs/jp/storyEvents';
+import { MORNING_DREAMS } from '../packs/jp/cozyLife';
 
 const STORAGE_KEY = 'merantau_jepang_proto_v2';
 
@@ -134,6 +135,35 @@ export function recordWorkCompletion(state: GameState): {
   return { promotedTo, rankInfo, streakBonusYen };
 }
 
+export function advanceStampCard(state: GameState): { completed: boolean; count: number } {
+  const next = state.stampCount + 1;
+  if (next >= 3) {
+    state.stampCount = 0;
+    state.yen += 1500;
+    const existing = state.inventory.find((i) => i.id === 'onigiri');
+    if (existing) {
+      existing.qty += 1;
+    } else {
+      state.inventory.push({
+        id: 'onigiri',
+        name: 'Onigiri Salmon',
+        jpId: 'onigiri',
+        qty: 1,
+        hungerRestore: 28,
+        healthDelta: 2,
+      });
+    }
+    addDiaryEntry(state, {
+      icon: '🎟️',
+      title: 'Kartu Stempel Penuh! (スタンプカード 3/3)',
+      note: 'Tiga shift selesai! Dapat bonus loyalti +¥1.500 dan 1 Onigiri Salmon gratis dari warga Sakura.',
+    });
+    return { completed: true, count: 3 };
+  }
+  state.stampCount = next;
+  return { completed: false, count: next };
+}
+
 export function createInitialState(): GameState {
   return {
     playerName: 'Raka',
@@ -151,6 +181,9 @@ export function createInitialState(): GameState {
     workCount: 0,
     workStreak: 0,
     lastWorkDay: 0,
+    stampCount: 0,
+    catsFound: [],
+    lastDreamText: null,
     stats: {
       lapar: 76,
       energi: 88,
@@ -212,6 +245,28 @@ export function createInitialState(): GameState {
         jpId: 'ganbatte',
         day: 1,
         unread: true,
+      },
+      {
+        id: 'msg-alumni-1',
+        sender: 'Grup Alumni SMA (Indonesia)',
+        role: 'Teman',
+        text: 'Budi: "Woy Raka beneran udah di Tokyo?! Katanya di sana onigiri enak banget ya? Jangan lupa foto sakura buat grup!"',
+        day: 1,
+        unread: true,
+        replyChoices: [
+          {
+            id: 'reply-sumimasen',
+            label: '🍙 Baru hafal "Sumimasen" doang bro haha',
+            replyToast: 'Kamu: "Baru hafal Sumimasen doang bro haha, tapi anginnya seger banget!" — Budi: "Mantap, semangat pejuang yen! 🔥"',
+            mentalDelta: 6,
+          },
+          {
+            id: 'reply-sewa',
+            label: '🌸 Doain kuat bayar sewa minggu pertama ya!',
+            replyToast: 'Kamu: "Doain kuat bayar sewa minggu pertama ya! Nanti kukirimin foto jembatan merah." — Grup rame kirim stiker semangat!',
+            mentalDelta: 5,
+          },
+        ],
       },
     ],
     soundEnabled: true,
@@ -300,6 +355,7 @@ export function sleepToNextDay(state: GameState): { wrappedDay: boolean; rentEve
   state.visitedParkToday = false;
   state.pettedStreetCatToday = false;
   state.usedLaundryToday = false;
+  state.lastDreamText = MORNING_DREAMS[(Math.max(0, state.day - 2)) % MORNING_DREAMS.length];
 
   // Reset streak if player skipped yesterday completely
   if (state.lastWorkDay < state.day - 2) {
@@ -429,6 +485,9 @@ function hydrateState(raw: Partial<GameState>): GameState {
     workCount: typeof raw.workCount === 'number' ? raw.workCount : 0,
     workStreak: typeof raw.workStreak === 'number' ? raw.workStreak : 0,
     lastWorkDay: typeof raw.lastWorkDay === 'number' ? raw.lastWorkDay : 0,
+    stampCount: typeof raw.stampCount === 'number' ? raw.stampCount : 0,
+    catsFound: Array.isArray(raw.catsFound) ? raw.catsFound : [],
+    lastDreamText: typeof raw.lastDreamText === 'string' ? raw.lastDreamText : null,
     bgmEnabled: typeof raw.bgmEnabled === 'boolean' ? raw.bgmEnabled : false,
     diaryEntries: Array.isArray(raw.diaryEntries) && raw.diaryEntries.length > 0 ? raw.diaryEntries : base.diaryEntries,
     seenEvents: Array.isArray(raw.seenEvents) ? raw.seenEvents : [],

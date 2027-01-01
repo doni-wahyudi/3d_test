@@ -143,6 +143,66 @@ function getInteriorTheme(id: BuildingInteriorId) {
         slabL: '#8cb3c7',
         slabR: '#729bb0',
       };
+    case 'bookstore':
+      return {
+        bgTop: '#d4c3aa',
+        bgBottom: '#b8a286',
+        floor: '#c2996d',
+        floorLine: 'rgba(74, 46, 32, 0.28)',
+        wallLeft: '#f7efe0',
+        wallRight: '#ebdfc9',
+        trim: '#3d634d',
+        slabL: '#916e4c',
+        slabR: '#785a3d',
+      };
+    case 'postoffice':
+      return {
+        bgTop: '#dfd3c6',
+        bgBottom: '#c4b6a6',
+        floor: '#f2ece1',
+        floorLine: 'rgba(120, 100, 90, 0.22)',
+        wallLeft: '#fcf8f2',
+        wallRight: '#efe6da',
+        trim: '#cf4d3a',
+        slabL: '#a68c7c',
+        slabR: '#8c7263',
+      };
+    case 'ramen':
+      return {
+        bgTop: '#d6a98b',
+        bgBottom: '#b88565',
+        floor: '#b07b54',
+        floorLine: 'rgba(74, 46, 32, 0.34)',
+        wallLeft: '#f7e5c6',
+        wallRight: '#ebd2aa',
+        trim: '#b84232',
+        slabL: '#875838',
+        slabR: '#6e4529',
+      };
+    case 'bakery':
+      return {
+        bgTop: '#ebd5b5',
+        bgBottom: '#cfa97c',
+        floor: '#e6c99e',
+        floorLine: 'rgba(140, 100, 62, 0.28)',
+        wallLeft: '#fff8ec',
+        wallRight: '#f5e7d0',
+        trim: '#d98a3c',
+        slabL: '#b88c5c',
+        slabR: '#9c7347',
+      };
+    case 'sento':
+      return {
+        bgTop: '#b8d7e8',
+        bgBottom: '#93bcd1',
+        floor: '#d9edf5',
+        floorLine: 'rgba(84, 136, 163, 0.26)',
+        wallLeft: '#f2f9fc',
+        wallRight: '#e1f0f7',
+        trim: '#4c7b96',
+        slabL: '#7ba3b8',
+        slabR: '#61889e',
+      };
   }
 }
 
@@ -304,6 +364,15 @@ export function renderBuildingInterior(
     draw: () => drawInteriorNpc(ctx, iso, def.npc, timeSec),
   });
 
+  if (def.extraNpcs) {
+    def.extraNpcs.forEach((en, idx) => {
+      items.push({
+        depth: en.gx + en.gy + 0.35,
+        draw: () => drawInteriorNpc(ctx, iso, en, timeSec + idx * 1.1 + 0.6),
+      });
+    });
+  }
+
   items.push({
     depth: player.gx + player.gy + 0.45,
     draw: () => drawProtagonist(ctx, iso, player, timeSec),
@@ -434,6 +503,84 @@ function drawInteriorWallDetails(
       INK,
       2
     );
+  } else if (id === 'bookstore') {
+    // Warm hanging poster & wooden wall bookshelf frame
+    const p0 = gridToScreen(1.4, 0.04, iso);
+    const p1 = gridToScreen(3.1, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: p0.x, y: p0.y - wallH * 0.73 }, { x: p1.x, y: p1.y - wallH * 0.73 }, { x: p1.x, y: p1.y - wallH * 0.36 }, { x: p0.x, y: p0.y - wallH * 0.36 }],
+      '#3d634d',
+      '#8f5e3b',
+      2.2
+    );
+  } else if (id === 'postoffice') {
+    // Red postal service banner board
+    const p0 = gridToScreen(1.3, 0.04, iso);
+    const p1 = gridToScreen(2.9, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: p0.x, y: p0.y - wallH * 0.72 }, { x: p1.x, y: p1.y - wallH * 0.72 }, { x: p1.x, y: p1.y - wallH * 0.4 }, { x: p0.x, y: p0.y - wallH * 0.4 }],
+      '#fffdf6',
+      '#cf4d3a',
+      2.4
+    );
+  } else if (id === 'ramen') {
+    // Warm wooden ramen menu plaques along the back wall
+    [1.0, 1.8, 2.6].forEach((gx) => {
+      const m0 = gridToScreen(gx, 0.04, iso);
+      const m1 = gridToScreen(gx + 0.52, 0.04, iso);
+      drawPoly(
+        ctx,
+        [{ x: m0.x, y: m0.y - wallH * 0.73 }, { x: m1.x, y: m1.y - wallH * 0.73 }, { x: m1.x, y: m1.y - wallH * 0.4 }, { x: m0.x, y: m0.y - wallH * 0.4 }],
+        '#f2d39b',
+        INK,
+        1.6
+      );
+    });
+  } else if (id === 'bakery') {
+    // Cozy bakery window & chalkboard sign
+    const w0 = gridToScreen(1.5, 0.04, iso);
+    const w1 = gridToScreen(3.3, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: w0.x, y: w0.y - wallH * 0.72 }, { x: w1.x, y: w1.y - wallH * 0.72 }, { x: w1.x, y: w1.y - wallH * 0.34 }, { x: w0.x, y: w0.y - wallH * 0.34 }],
+      isNight ? '#304063' : '#fce8c0',
+      '#d98a3c',
+      2.2
+    );
+  } else if (id === 'sento') {
+    // Classic Japanese Mount Fuji mural painted on the back wall!
+    const m0 = gridToScreen(0.4, 0.04, iso);
+    const m1 = gridToScreen(3.6, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: m0.x, y: m0.y - wallH * 0.75 }, { x: m1.x, y: m1.y - wallH * 0.75 }, { x: m1.x, y: m1.y - wallH * 0.24 }, { x: m0.x, y: m0.y - wallH * 0.24 }],
+      '#8ad0f0',
+      INK,
+      2
+    );
+    const peak = gridToScreen(2.0, 0.04, iso);
+    const footL = gridToScreen(0.9, 0.04, iso);
+    const footR = gridToScreen(3.1, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: footL.x, y: footL.y - wallH * 0.25 }, { x: peak.x, y: peak.y - wallH * 0.65 }, { x: footR.x, y: footR.y - wallH * 0.25 }],
+      '#4f7ea6',
+      INK,
+      1.6
+    );
+    drawPoly(
+      ctx,
+      [
+        { x: (peak.x * 2 + footL.x) / 3, y: (peak.y - wallH * 0.65 + (footL.y - wallH * 0.25) * 0.45) / 1.45 },
+        { x: peak.x, y: peak.y - wallH * 0.65 },
+        { x: (peak.x * 2 + footR.x) / 3, y: (peak.y - wallH * 0.65 + (footR.y - wallH * 0.25) * 0.45) / 1.45 },
+      ],
+      '#ffffff',
+      'transparent',
+      0
+    );
   }
 }
 
@@ -555,12 +702,10 @@ function addBuildingFurniture(
       },
     });
   } else if (id === 'station') {
-    // Automated Ticket & IC Card Vending Machines (券売機)
     items.push({
       depth: 0.7 + 1.3 + 2.2,
       draw: () => {
         drawIsoBox(ctx, iso, 0.7, 1.3, 0.95, 2.1, 42, '#4f6e80', '#e8eef2', '#cfd9e0', isHl('station_ticket') ? 2.8 : 2);
-        // Glowing blue touchscreen panels
         [1.65, 2.55].forEach((gy) => {
           const tp = gridToScreen(1.66, gy, iso);
           ctx.fillStyle = '#8ad4f5';
@@ -571,7 +716,6 @@ function addBuildingFurniture(
         });
       },
     });
-    // Stationmaster Booth & Automated IC Ticket Gates (改札)
     items.push({
       depth: 3.4 + 1.6 + 1.1,
       draw: () => {
@@ -581,29 +725,24 @@ function addBuildingFurniture(
     items.push({
       depth: 1.5 + 4.3,
       draw: () => {
-        // Two sleek metallic IC ticket gates
         drawIsoBox(ctx, iso, 1.2, 4.1, 0.45, 0.95, 20, '#96a5b0', '#73828c', '#5b6870', 1.6);
         drawIsoBox(ctx, iso, 2.1, 4.1, 0.45, 0.95, 20, '#96a5b0', '#73828c', '#5b6870', 1.6);
       },
     });
   } else if (id === 'cityhall') {
-    // Civic Registration Counter (住民票 / 保険証)
     items.push({
       depth: 3.0 + 1.55 + 1.2,
       draw: () => {
         drawIsoBox(ctx, iso, 2.9, 1.55, 2.4, 0.8, 28, '#fffaf0', '#c7a47b', '#a8845d', isHl('cityhall_counter') ? 2.8 : 2);
-        // Little green desk divider & stamp pad
         drawIsoBox(ctx, { ...iso, originY: iso.originY - 28 }, 3.4, 1.7, 0.45, 0.45, 10, '#6fa38c', '#558771', '#426e5b', 1.3);
       },
     });
-    // Foreign Resident Information Rack
     items.push({
       depth: 0.7 + 1.8 + 1.8,
       draw: () => {
         drawIsoBox(ctx, iso, 0.7, 1.8, 0.95, 1.7, 34, '#b8895c', '#996d44', '#7d5632', isHl('cityhall_info') ? 2.8 : 2);
       },
     });
-    // Waiting chairs
     items.push({
       depth: 1.0 + 4.3 + 1.0,
       draw: () => {
@@ -611,12 +750,10 @@ function addBuildingFurniture(
       },
     });
   } else if (id === 'laundry') {
-    // Row of 3 Animated Spinning Coin Washer / Dryer Machines!
     items.push({
       depth: 0.7 + 1.1 + 2.8,
       draw: () => {
         drawIsoBox(ctx, iso, 0.7, 1.1, 1.05, 2.75, 36, '#7cb7d6', '#f7fbff', '#dcebf2', isHl('laundry_wash') ? 2.8 : 2);
-        // Animated spinning glass drum doors!
         [1.55, 2.45, 3.35].forEach((gy, idx) => {
           const dp = gridToScreen(1.76, gy, iso);
           ctx.fillStyle = '#bfe3f5';
@@ -626,7 +763,6 @@ function addBuildingFurniture(
           ctx.arc(dp.x - 4, dp.y - 18, 9, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-          // Spinning laundry swirl inside the drum!
           const ang = timeSec * 4.5 + idx * 1.6;
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 2.2;
@@ -636,7 +772,6 @@ function addBuildingFurniture(
         });
       },
     });
-    // Wooden Folding Table with folded warm towels
     items.push({
       depth: 3.4 + 1.9 + 1.3,
       draw: () => {
@@ -644,6 +779,127 @@ function addBuildingFurniture(
         const topIso = { ...iso, originY: iso.originY - 24 };
         drawIsoBox(ctx, topIso, 3.5, 2.2, 0.55, 0.45, 8, '#f5c7d0', '#d9a0ac', '#bf8490', 1.3);
         drawIsoBox(ctx, topIso, 4.15, 2.25, 0.48, 0.42, 6, '#fff8e8', '#e3d5b8', '#c9ba9b', 1.3);
+      },
+    });
+  } else if (id === 'bookstore') {
+    items.push({
+      depth: 0.7 + 1.2 + 2.9,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.2, 1.05, 2.8, 42, '#996a42', '#7d5432', '#664327', isHl('bookstore_shelves') ? 2.8 : 2);
+        // Colorful book spines stacked across shelves
+        ['#cf5843', '#4c8cb8', '#68a363', '#e5b342'].forEach((c, i) => {
+          drawIsoBox(ctx, { ...iso, originY: iso.originY - 42 }, 0.85, 1.38 + i * 0.62, 0.7, 0.48, 8, c, c, '#4a2e20', 1.2);
+        });
+      },
+    });
+    items.push({
+      depth: 3.2 + 1.6 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.2, 1.6, 1.9, 0.75, 28, '#e8cfa9', '#b88c5c', '#9c7347', isHl('bookstore_counter') ? 2.8 : 2);
+      },
+    });
+  } else if (id === 'postoffice') {
+    items.push({
+      depth: 3.1 + 1.55 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.1, 1.55, 2.1, 0.8, 28, '#fffdf6', '#cf4d3a', '#a83c2c', isHl('postoffice_counter') ? 2.8 : 2);
+        drawIsoBox(ctx, { ...iso, originY: iso.originY - 28 }, 3.4, 1.7, 0.5, 0.42, 9, '#d9cfc4', '#b8ada2', '#998e84', 1.3);
+      },
+    });
+    items.push({
+      depth: 0.7 + 1.7 + 1.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.7, 0.95, 1.7, 32, '#d8aa72', '#bd8c55', '#9c6e3c', isHl('postoffice_info') ? 2.8 : 2);
+        drawIsoBox(ctx, iso, 0.75, 4.1, 0.65, 0.65, 28, '#cf4d3a', '#b53c2b', '#912d20', 1.5);
+      },
+    });
+  } else if (id === 'ramen') {
+    items.push({
+      depth: 0.8 + 1.4 + 1.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.8, 1.55, 2.6, 0.82, 29, '#d9a46c', '#9e6238', '#7d4a28', isHl('ramen_bar') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 29 };
+        // Steaming ramen bowls & broth pot
+        drawIsoBox(ctx, topIso, 1.2, 1.75, 0.52, 0.46, 10, '#f2e8d5', '#cf4d3a', '#a83c2c', 1.3);
+        const st = gridToScreen(1.46, 1.98, topIso);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 250, 240, 0.82)';
+        ctx.lineWidth = 2.2;
+        const ph = (timeSec * 1.6) % 1;
+        ctx.globalAlpha = 1 - ph;
+        ctx.beginPath();
+        ctx.moveTo(st.x, st.y - 12 - ph * 18);
+        ctx.lineTo(st.x + 4, st.y - 20 - ph * 18);
+        ctx.stroke();
+        ctx.restore();
+      },
+    });
+    // Little wooden counter stools
+    [1.15, 2.0, 2.85].forEach((sx) => {
+      items.push({
+        depth: sx + 2.8,
+        draw: () => drawIsoBox(ctx, iso, sx, 2.7, 0.42, 0.42, 14, '#c95c3c', '#8c5633', '#734528', 1.3),
+      });
+    });
+    items.push({
+      depth: 3.9 + 1.0 + 0.9,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.9, 0.9, 1.1, 0.65, 28, '#e8cfa9', '#b88c5c', '#9c7347', isHl('ramen_menu') ? 2.8 : 2);
+      },
+    });
+    items.push({
+      depth: 0.7 + 3.8 + 1.3,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 3.8, 1.15, 1.2, 26, '#e5b880', '#b56e43', '#965630', isHl('ramen_rush_spot') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 26 };
+        drawIsoBox(ctx, topIso, 0.88, 3.98, 0.42, 0.42, 8, '#fff7e8', '#cf4d3a', '#a83c2c', 1.3);
+        drawIsoBox(ctx, topIso, 1.26, 4.46, 0.42, 0.42, 7, '#f2cc6c', '#d49a3c', '#b57e28', 1.3);
+      },
+    });
+  } else if (id === 'bakery') {
+    items.push({
+      depth: 0.7 + 1.3 + 2.5,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.3, 1.15, 2.4, 28, '#ffe9b8', '#d9a46c', '#b88450', isHl('bakery_display') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 28 };
+        // Fresh golden melonpan & croissants!
+        [1.55, 2.2, 2.85].forEach((gy, i) => {
+          drawIsoBox(ctx, topIso, 0.92, gy, 0.55, 0.42, 7, i % 2 === 0 ? '#e8aa54' : '#d48a42', '#bd7a2e', '#9c6220', 1.2);
+        });
+      },
+    });
+    items.push({
+      depth: 3.3 + 1.6 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.3, 1.6, 1.8, 0.78, 28, '#fff7e6', '#d9a46c', '#b88450', isHl('bakery_counter') ? 2.8 : 2);
+      },
+    });
+  } else if (id === 'sento') {
+    // Steaming wooden-rimmed hot spring tub (お風呂)
+    items.push({
+      depth: 0.7 + 1.0 + 2.5,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.0, 2.1, 2.4, 22, '#6ec3de', '#c9a072', '#a67e52', isHl('sento_bath') ? 2.8 : 2);
+        // Gentle rising steam wisps
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+        ctx.lineWidth = 2.6;
+        for (let i = 0; i < 3; i++) {
+          const sp = gridToScreen(1.2 + i * 0.55, 1.8 + (i % 2) * 0.45, iso);
+          const ph = (timeSec * 0.9 + i * 0.33) % 1;
+          ctx.globalAlpha = (1 - ph) * 0.75;
+          ctx.beginPath();
+          ctx.moveTo(sp.x, sp.y - 22 - ph * 26);
+          ctx.quadraticCurveTo(sp.x + 6, sp.y - 34 - ph * 26, sp.x - 2, sp.y - 44 - ph * 26);
+          ctx.stroke();
+        }
+        ctx.restore();
+      },
+    });
+    items.push({
+      depth: 3.5 + 1.55 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.4, 1.55, 1.7, 0.78, 28, '#e8d0aa', '#b88c5c', '#9c7347', isHl('sento_bandai') ? 2.8 : 2);
       },
     });
   }
@@ -678,7 +934,17 @@ function drawExitDoor(
               ? '#788996'
               : id === 'laundry'
                 ? '#7cb7d6'
-                : '#788591';
+                : id === 'bookstore'
+                  ? '#5c8568'
+                  : id === 'postoffice'
+                    ? '#cf4d3a'
+                    : id === 'ramen'
+                      ? '#b84232'
+                      : id === 'bakery'
+                        ? '#d98a3c'
+                        : id === 'sento'
+                          ? '#4c7b96'
+                          : '#788591';
   drawPoly(
     ctx,
     [{ x: d0.x, y: d0.y - dh }, { x: d1.x, y: d1.y - dh }, d1, d0],
@@ -691,7 +957,16 @@ function drawExitDoor(
 function drawInteriorNpc(
   ctx: CanvasRenderingContext2D,
   iso: IsoOrigin,
-  npc: { name: string; gx: number; gy: number; shirtColor: string; apronColor?: string; hairColor: string },
+  npc: {
+    name: string;
+    gx: number;
+    gy: number;
+    shirtColor: string;
+    apronColor?: string;
+    hairColor: string;
+    capColor?: string;
+    hasGlasses?: boolean;
+  },
   timeSec: number
 ): void {
   const pos = gridToScreen(npc.gx, npc.gy, iso);
@@ -733,11 +1008,33 @@ function drawInteriorNpc(
   ctx.fill();
   ctx.stroke();
 
+  if (npc.capColor) {
+    ctx.fillStyle = npc.capColor;
+    ctx.beginPath();
+    ctx.arc(0, -61, 14, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillRect(-13, -63, 26, 4.5);
+    ctx.strokeRect(-13, -63, 26, 4.5);
+  }
+
   ctx.fillStyle = INK;
   ctx.beginPath();
   ctx.arc(-4.2, -53, 1.8, 0, Math.PI * 2);
   ctx.arc(4.2, -53, 1.8, 0, Math.PI * 2);
   ctx.fill();
+
+  if (npc.hasGlasses) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(-8, -56, 6.5, 5);
+    ctx.strokeRect(1.5, -56, 6.5, 5);
+    ctx.beginPath();
+    ctx.moveTo(-1.5, -53.5);
+    ctx.lineTo(1.5, -53.5);
+    ctx.stroke();
+  }
 
   ctx.beginPath();
   ctx.arc(0, -49, 3, 0.15 * Math.PI, 0.85 * Math.PI);

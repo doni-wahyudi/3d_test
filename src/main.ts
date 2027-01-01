@@ -45,15 +45,7 @@ let sceneFadeAlpha = 0;
 const keysPressed = new Set<string>();
 
 function isBuildingInterior(loc: GameState['location']): loc is BuildingInteriorId {
-  return (
-    loc === 'konbini' ||
-    loc === 'warehouse' ||
-    loc === 'cafe' ||
-    loc === 'clinic' ||
-    loc === 'station' ||
-    loc === 'cityhall' ||
-    loc === 'laundry'
-  );
+  return loc in BUILDING_INTERIORS;
 }
 
 function enterTown(spawnX = 3.2, spawnY = 6.2, bubble?: string): void {
@@ -168,16 +160,8 @@ function openTownInteraction(lmId: string): void {
     enterRoom();
     return;
   }
-  if (
-    lm.kind === 'konbini' ||
-    lm.kind === 'warehouse' ||
-    lm.kind === 'cafe' ||
-    lm.kind === 'clinic' ||
-    lm.kind === 'station' ||
-    lm.kind === 'cityhall' ||
-    lm.kind === 'laundry'
-  ) {
-    enterBuilding(lm.kind);
+  if (lm.kind in BUILDING_INTERIORS) {
+    enterBuilding(lm.kind as BuildingInteriorId);
     return;
   }
   ui.handleTownLandmark(lm);
@@ -203,6 +187,30 @@ const ui = new GameUI(uiLayer, state, {
     ui.setStateRef(state);
   },
   onQuickWalkTo: (objId: string) => {
+    if (objId.startsWith('town_')) {
+      if (state.location === 'room') {
+        if (objId === 'town_apt') {
+          player.bubbleText = 'Sudah di dalam Kamar 1K 🏠';
+          player.bubbleTimer = 2.4;
+          return;
+        }
+        enterTown(3.2, 6.2, 'Berjalan menuju tujuan di peta... 🗺️');
+      } else if (isBuildingInterior(state.location)) {
+        const curId = state.location;
+        if (objId === `town_${curId}`) {
+          player.bubbleText = 'Sudah di dalam gedung ini! ✨';
+          player.bubbleTimer = 2.4;
+          return;
+        }
+        exitCurrentBuildingToTown();
+      }
+      const lm = TOWN_LANDMARKS.find((l) => l.id === objId);
+      if (!lm) return;
+      townPath = findGridPath(player.gx, player.gy, lm.interactX, lm.interactY, TOWN_W, TOWN_H, isTownTileBlocked);
+      pendingInteractId = lm.id;
+      return;
+    }
+
     if (state.location === 'room') {
       const obj = ROOM_OBJECTS.find((o) => o.id === objId);
       if (!obj) return;
