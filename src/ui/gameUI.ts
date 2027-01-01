@@ -42,6 +42,7 @@ import {
   type ParcelSortModalState,
   type StoryEventModalState,
 } from './minigames';
+import { GAME_ART, HUD_SVG } from './assets';
 
 export type ActiveModal =
   | null
@@ -199,9 +200,14 @@ export class GameUI {
   private renderTitleScreen(): string {
     const hasSave = loadGame() !== null;
     return `
-      <div class="title-overlay">
+      <div class="title-overlay title-illustrated">
+        <img class="title-bg-art" src="${GAME_ART.titleHero}" alt="Raka di balkon apartemen Jepang saat senja bersama kucing oren" />
+        <div class="title-scrim"></div>
+
+        <button class="cat-hotspot" data-action="pet-cat" aria-label="Elus kucing oren di pagar balkon" title="Elus si kucing oren 🐾"></button>
+
         <div class="title-top">
-          <div class="badge-proto">Prototipe v0.2 · Cerita & Minigame Interaktif</div>
+          <div class="badge-proto">v0.3 · Edisi Ilustrasi · Episode Jepang</div>
           <div style="display:flex;gap:8px;">
             <button class="btn btn-sm" data-action="toggle-sound">${this.state.soundEnabled ? '🔊 Suara: Hidup' : '🔇 Suara: Mati'}</button>
           </div>
@@ -222,7 +228,7 @@ export class GameUI {
         </div>
 
         <div class="title-footer-note">
-          Kontrol: Ketuk / klik lantai untuk berjalan · WASD + E di komputer · Mendukung HP & Desktop
+          Kontrol: Ketuk lantai untuk berjalan · WASD + E di komputer · Coba sentuh kucing di pagar balkon 🐾
         </div>
       </div>
       ${this.activeModal?.type === 'code_import' ? this.renderCodeImportModal() : ''}
@@ -231,7 +237,7 @@ export class GameUI {
 
   private renderIntroScreen(): string {
     const slide = INTRO_SLIDES[this.state.introSlide] || INTRO_SLIDES[0];
-    const emojiMap = { airport: '✈️🧳🇯🇵', room: '🏠🛏️💻', konbini: '🏪🍙📱' };
+    const artSrc = GAME_ART.intro[slide.scene];
     const isLast = this.state.introSlide >= INTRO_SLIDES.length - 1;
     return `
       <div class="modal-backdrop">
@@ -244,8 +250,8 @@ export class GameUI {
             <button class="btn btn-sm" data-action="skip-intro">Langsung main ⏭</button>
           </div>
 
-          <div class="intro-art-banner">
-            <div class="intro-emoji-scene">${emojiMap[slide.scene]}</div>
+          <div class="intro-art-frame">
+            <img class="intro-art-img" src="${artSrc}" alt="${slide.title}" />
             <div class="intro-jp-whisper">${slide.jpWhisper}</div>
           </div>
 
@@ -308,11 +314,11 @@ export class GameUI {
     const unreadCount = s.messages.filter((m) => m.unread).length;
 
     const gauges = [
-      { icon: '🍙', label: 'Lapar', val: s.stats.lapar, color: '#e59a3c' },
-      { icon: '⚡', label: 'Energi', val: s.stats.energi, color: '#f0c43c' },
-      { icon: '😊', label: 'Mental', val: s.stats.mental, color: '#5fa378' },
-      { icon: '❤️', label: 'Sehat', val: s.stats.kesehatan, color: '#d86655' },
-      { icon: '🗣️', label: 'Bahasa', val: langInfo.progressPct, color: '#3b8da8' },
+      { icon: HUD_SVG.hunger, label: 'Lapar', val: s.stats.lapar, color: '#e59a3c' },
+      { icon: HUD_SVG.energy, label: 'Energi', val: s.stats.energi, color: '#f0c43c' },
+      { icon: HUD_SVG.mental, label: 'Mental', val: s.stats.mental, color: '#5fa378' },
+      { icon: HUD_SVG.health, label: 'Sehat', val: s.stats.kesehatan, color: '#d86655' },
+      { icon: HUD_SVG.language, label: 'Bahasa', val: langInfo.progressPct, color: '#3b8da8' },
     ];
 
     const hintMsg =
@@ -328,13 +334,15 @@ export class GameUI {
       <div class="hud-top">
         <div class="hud-left">
           <div class="polaroid" title="${s.playerName} — Hari ${s.day}">
-            <div class="polaroid-art">🧑🏻</div>
+            <div class="polaroid-art">
+              <img class="polaroid-img" src="${GAME_ART.portraitRaka}" alt="Potret ${s.playerName}" />
+            </div>
             <div class="polaroid-day">Hari ${s.day}</div>
           </div>
 
           <div class="hud-status-stack">
             <div class="hud-money-row">
-              <div class="yen-pill">💴 ¥${s.yen.toLocaleString('id-ID')}</div>
+              <div class="yen-pill">${HUD_SVG.yen} ¥${s.yen.toLocaleString('id-ID')}</div>
               <button class="lang-pill" data-action="open-vocab" title="Buka Buku Kosakata Jepang">
                 🇯🇵 Lv.${langInfo.level} · ${s.learnedVocab.length}/${JP_VOCAB_LIST.length} kata
               </button>
@@ -891,6 +899,16 @@ export class GameUI {
     const s = this.state;
 
     switch (action) {
+      case 'pet-cat': {
+        cozyAudio.playSuccess();
+        const purrs = [
+          'Nyaa~ 🐾 Si kucing oren mendengkur hangat di pagar balkon!',
+          'Mrrp~ 🧡 Kucing tetangga ini kelihatan suka denganmu!',
+          'Nyaa~ ☀️ "Ganbatte ne!" kata si kucing (kira-kira begitu).',
+        ];
+        this.showToast(purrs[Math.floor(Math.random() * purrs.length)]);
+        break;
+      }
       case 'toggle-sound': {
         s.soundEnabled = !s.soundEnabled;
         cozyAudio.enabled = s.soundEnabled;

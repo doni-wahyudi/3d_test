@@ -16,50 +16,54 @@ export interface PlayerVisual {
 
 const INK = '#4a2e20';
 
-function getTimePalette(block: TimeBlock) {
+function getTimePalette(block: TimeBlock, isRaining: boolean) {
   switch (block) {
     case 'pagi':
       return {
-        bgTop: '#efd0aa',
-        bgBottom: '#dfba92',
-        skyTop: '#9fd2e8',
-        skyBottom: '#fce2b0',
-        wallLeft: '#f5e4cb',
-        wallRight: '#ebd4b5',
-        tint: 'rgba(255, 226, 170, 0.08)',
+        bgTop: isRaining ? '#c8b4a1' : '#f1d4b0',
+        bgBottom: isRaining ? '#ad9886' : '#dfba91',
+        skyTop: isRaining ? '#6e8194' : '#96cde6',
+        skyBottom: isRaining ? '#a2b2bf' : '#fce4b3',
+        wallLeft: isRaining ? '#e6d8c5' : '#f7e8d2',
+        wallRight: isRaining ? '#d9c7b0' : '#ecd6b8',
+        sunbeam: isRaining ? 'rgba(205, 224, 240, 0.08)' : 'rgba(255, 232, 168, 0.24)',
+        tint: isRaining ? 'rgba(72, 92, 118, 0.12)' : 'rgba(255, 224, 168, 0.07)',
         isNight: false,
       };
     case 'siang':
       return {
-        bgTop: '#e6c39c',
-        bgBottom: '#d6ae84',
-        skyTop: '#7dc0e6',
-        skyBottom: '#d7eff8',
-        wallLeft: '#f8ebda',
-        wallRight: '#eddbc2',
-        tint: 'rgba(255, 255, 240, 0.03)',
+        bgTop: isRaining ? '#bfa998' : '#e8c7a0',
+        bgBottom: isRaining ? '#a58e7e' : '#d5ac80',
+        skyTop: isRaining ? '#65798c' : '#76bce3',
+        skyBottom: isRaining ? '#96a8b8' : '#daf0f8',
+        wallLeft: isRaining ? '#e4d6c4' : '#f9eddc',
+        wallRight: isRaining ? '#d6c5af' : '#eedcc4',
+        sunbeam: isRaining ? 'rgba(198, 218, 236, 0.08)' : 'rgba(255, 248, 210, 0.20)',
+        tint: isRaining ? 'rgba(64, 84, 110, 0.14)' : 'rgba(255, 252, 235, 0.02)',
         isNight: false,
       };
     case 'sore':
       return {
-        bgTop: '#d7a27e',
-        bgBottom: '#bd8566',
-        skyTop: '#d7785b',
-        skyBottom: '#f7c17c',
-        wallLeft: '#efd2b4',
-        wallRight: '#e3be9b',
-        tint: 'rgba(244, 132, 72, 0.12)',
+        bgTop: isRaining ? '#a4877d' : '#d9a17c',
+        bgBottom: isRaining ? '#886e66' : '#ba8060',
+        skyTop: isRaining ? '#586778' : '#d67356',
+        skyBottom: isRaining ? '#8793a1' : '#f9c27d',
+        wallLeft: isRaining ? '#d8c5b4' : '#f2d3b3',
+        wallRight: isRaining ? '#c8b29f' : '#e5be98',
+        sunbeam: isRaining ? 'rgba(190, 200, 214, 0.08)' : 'rgba(255, 174, 96, 0.28)',
+        tint: isRaining ? 'rgba(64, 72, 92, 0.16)' : 'rgba(242, 128, 68, 0.12)',
         isNight: false,
       };
     case 'malam':
       return {
-        bgTop: '#6b5652',
-        bgBottom: '#4b3b3d',
-        skyTop: '#1f2d4d',
-        skyBottom: '#3e537d',
-        wallLeft: '#d5bea5',
-        wallRight: '#c3aa8f',
-        tint: 'rgba(30, 42, 74, 0.24)',
+        bgTop: '#64504e',
+        bgBottom: '#433437',
+        skyTop: '#1b2745',
+        skyBottom: '#394f7a',
+        wallLeft: '#d5bea6',
+        wallRight: '#c3aa90',
+        sunbeam: 'rgba(148, 178, 224, 0.12)',
+        tint: 'rgba(26, 36, 68, 0.26)',
         isNight: true,
       };
   }
@@ -68,7 +72,7 @@ function getTimePalette(block: TimeBlock) {
 function drawPoly(
   ctx: CanvasRenderingContext2D,
   pts: Array<{ x: number; y: number }>,
-  fill: string,
+  fill: string | CanvasGradient,
   stroke = INK,
   lineWidth = 2
 ): void {
@@ -108,11 +112,8 @@ function drawIsoBox(
   const t2 = { x: p2.x, y: p2.y - hPx };
   const t3 = { x: p3.x, y: p3.y - hPx };
 
-  // Left visible face (gy + d side)
   drawPoly(ctx, [t3, t2, p2, p3], leftColor, INK, lineWidth);
-  // Right visible face (gx + w side)
   drawPoly(ctx, [t1, t2, p2, p1], rightColor, INK, lineWidth);
-  // Top face
   drawPoly(ctx, [t0, t1, t2, t3], topColor, INK, lineWidth);
 }
 
@@ -126,59 +127,80 @@ export function renderRoomScene(
   nearObjId: string | null,
   timeSec: number
 ): void {
-  const palette = getTimePalette(state.timeBlock);
+  const isRaining = state.weather === 'hujan';
+  const palette = getTimePalette(state.timeBlock, isRaining);
   const iso = getIsoOrigin(width, height);
-  const wallH = iso.tileH * 3.15;
+  const wallH = iso.tileH * 3.2;
 
-  // 1. Cozy gradient backdrop
+  // 1. Warm storybook backdrop with soft radial vignette
   const grad = ctx.createLinearGradient(0, 0, 0, height);
   grad.addColorStop(0, palette.bgTop);
   grad.addColorStop(1, palette.bgBottom);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle drop shadow underneath the floating isometric room
+  const vig = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.48,
+    Math.min(width, height) * 0.2,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.72
+  );
+  vig.addColorStop(0, 'rgba(255, 248, 232, 0.08)');
+  vig.addColorStop(1, 'rgba(62, 34, 18, 0.16)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, width, height);
+
   const f0 = gridToScreen(0, 0, iso);
   const f1 = gridToScreen(ROOM_SIZE, 0, iso);
   const f2 = gridToScreen(ROOM_SIZE, ROOM_SIZE, iso);
   const f3 = gridToScreen(0, ROOM_SIZE, iso);
 
+  // Soft floating dollhouse shadow underneath room slab
   ctx.save();
-  ctx.fillStyle = 'rgba(65, 36, 22, 0.16)';
+  ctx.fillStyle = 'rgba(58, 32, 18, 0.18)';
   ctx.beginPath();
-  ctx.moveTo(f0.x, f0.y + 22);
-  ctx.lineTo(f1.x + 10, f1.y + 26);
-  ctx.lineTo(f2.x, f2.y + 34);
-  ctx.lineTo(f3.x - 10, f3.y + 26);
+  ctx.moveTo(f0.x, f0.y + 24);
+  ctx.lineTo(f1.x + 14, f1.y + 30);
+  ctx.lineTo(f2.x, f2.y + 38);
+  ctx.lineTo(f3.x - 14, f3.y + 30);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
 
-  // 2. Floor Slab (thickness + wooden base)
-  const slabH = Math.max(10, iso.tileH * 0.34);
+  // 2. Wooden Floor Slab & Textured Planks
+  const slabH = Math.max(11, iso.tileH * 0.36);
   drawPoly(
     ctx,
     [f3, f2, { x: f2.x, y: f2.y + slabH }, { x: f3.x, y: f3.y + slabH }],
-    '#9d7556',
+    '#9d7353',
     INK,
     2.2
   );
   drawPoly(
     ctx,
     [f1, f2, { x: f2.x, y: f2.y + slabH }, { x: f1.x, y: f1.y + slabH }],
-    '#825c42',
+    '#80593f',
     INK,
     2.2
   );
-  drawPoly(ctx, [f0, f1, f2, f3], '#d6b38b', INK, 2.2);
+  drawPoly(ctx, [f0, f1, f2, f3], '#d8b48a', INK, 2.2);
 
-  // Wood floorboard plank lines
+  // Alternating wood floorboards with subtle plank seams
   ctx.save();
-  ctx.strokeStyle = 'rgba(116, 76, 48, 0.32)';
-  ctx.lineWidth = 1.2;
-  for (let i = 1; i < ROOM_SIZE * 2; i++) {
+  for (let i = 0; i < ROOM_SIZE * 2; i++) {
+    if (i % 2 === 0) {
+      const pA = gridToScreen(i * 0.5, 0, iso);
+      const pB = gridToScreen((i + 1) * 0.5, 0, iso);
+      const pC = gridToScreen((i + 1) * 0.5, ROOM_SIZE, iso);
+      const pD = gridToScreen(i * 0.5, ROOM_SIZE, iso);
+      drawPoly(ctx, [pA, pB, pC, pD], 'rgba(182, 134, 86, 0.14)', 'transparent', 0);
+    }
     const a = gridToScreen(i * 0.5, 0, iso);
     const b = gridToScreen(i * 0.5, ROOM_SIZE, iso);
+    ctx.strokeStyle = 'rgba(108, 68, 42, 0.34)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
@@ -186,47 +208,72 @@ export function renderRoomScene(
   }
   ctx.restore();
 
-  // Woven Japanese Tatami Mat in the middle
-  const tat0 = gridToScreen(1.2, 1.3, iso);
-  const tat1 = gridToScreen(4.5, 1.3, iso);
-  const tat2 = gridToScreen(4.5, 4.1, iso);
-  const tat3 = gridToScreen(1.2, 4.1, iso);
-  drawPoly(ctx, [tat0, tat1, tat2, tat3], '#c7ce9c', '#5b6645', 2);
-  // Inner tatami weave border
-  const tatIn0 = gridToScreen(1.38, 1.48, iso);
-  const tatIn1 = gridToScreen(4.32, 1.48, iso);
-  const tatIn2 = gridToScreen(4.32, 3.92, iso);
-  const tatIn3 = gridToScreen(1.38, 3.92, iso);
-  drawPoly(ctx, [tatIn0, tatIn1, tatIn2, tatIn3], '#d5dcae', '#7f8c5b', 1.2);
+  // Authentic Woven Japanese Tatami Panels (with dark sage brocade borders)
+  drawTatamiArea(ctx, iso);
 
-  // 3. Back Walls (Left wall along gx=0, Right wall along gy=0)
+  // 3. Back Walls with Japanese wooden timber beams (Hashira) & soft AO crease
   const wTop0 = { x: f0.x, y: f0.y - wallH };
   const wTop1 = { x: f1.x, y: f1.y - wallH };
   const wTop3 = { x: f3.x, y: f3.y - wallH };
 
-  // Left wall
-  drawPoly(ctx, [wTop3, wTop0, f0, f3], palette.wallLeft, INK, 2.2);
-  // Right wall
-  drawPoly(ctx, [wTop0, wTop1, f1, f0], palette.wallRight, INK, 2.2);
+  const leftGrad = ctx.createLinearGradient(wTop3.x, wTop3.y, f0.x, f0.y);
+  leftGrad.addColorStop(0, palette.wallLeft);
+  leftGrad.addColorStop(1, '#e8d2b4');
+  drawPoly(ctx, [wTop3, wTop0, f0, f3], leftGrad, INK, 2.2);
 
-  // Wooden wall baseboards & top trim
+  const rightGrad = ctx.createLinearGradient(wTop0.x, wTop0.y, f1.x, f1.y);
+  rightGrad.addColorStop(0, palette.wallRight);
+  rightGrad.addColorStop(1, '#dec5a4');
+  drawPoly(ctx, [wTop0, wTop1, f1, f0], rightGrad, INK, 2.2);
+
+  // Subtle floor-wall ambient occlusion shadow along back edges
+  const ao1 = gridToScreen(0, ROOM_SIZE, iso);
+  const ao2 = gridToScreen(0.32, ROOM_SIZE, iso);
+  const ao3 = gridToScreen(0.32, 0.32, iso);
+  const ao4 = gridToScreen(ROOM_SIZE, 0.32, iso);
+  const ao5 = gridToScreen(ROOM_SIZE, 0, iso);
+  drawPoly(ctx, [f0, ao1, ao2, ao3], 'rgba(74, 46, 32, 0.11)', 'transparent', 0);
+  drawPoly(ctx, [f0, ao5, ao4, ao3], 'rgba(74, 46, 32, 0.13)', 'transparent', 0);
+
+  // Wooden baseboards + horizontal Nageshi rail + corner timber pillar
   const baseH = iso.tileH * 0.28;
+  drawPoly(ctx, [{ x: f3.x, y: f3.y - baseH }, { x: f0.x, y: f0.y - baseH }, f0, f3], '#a77b56', INK, 1.5);
+  drawPoly(ctx, [{ x: f0.x, y: f0.y - baseH }, { x: f1.x, y: f1.y - baseH }, f1, f0], '#916746', INK, 1.5);
+
+  const railOff = wallH * 0.88;
   drawPoly(
     ctx,
-    [{ x: f3.x, y: f3.y - baseH }, { x: f0.x, y: f0.y - baseH }, f0, f3],
-    '#a77c58',
+    [
+      { x: f3.x, y: f3.y - railOff - 6 },
+      { x: f0.x, y: f0.y - railOff - 6 },
+      { x: f0.x, y: f0.y - railOff },
+      { x: f3.x, y: f3.y - railOff },
+    ],
+    '#a77b56',
     INK,
-    1.5
+    1.3
   );
   drawPoly(
     ctx,
-    [{ x: f0.x, y: f0.y - baseH }, { x: f1.x, y: f1.y - baseH }, f1, f0],
-    '#946a49',
+    [
+      { x: f0.x, y: f0.y - railOff - 6 },
+      { x: f1.x, y: f1.y - railOff - 6 },
+      { x: f1.x, y: f1.y - railOff },
+      { x: f0.x, y: f0.y - railOff },
+    ],
+    '#916746',
     INK,
-    1.5
+    1.3
   );
 
-  // Outer wall thickness cap (gives cozy dollhouse cutaway look like reference!)
+  // Corner timber pillar (center seam)
+  ctx.fillStyle = '#996e4c';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.6;
+  ctx.fillRect(f0.x - 4, wTop0.y, 8, wallH);
+  ctx.strokeRect(f0.x - 4, wTop0.y, 8, wallH);
+
+  // Outer dollhouse wall thickness cap
   const thick = 8;
   drawPoly(
     ctx,
@@ -253,18 +300,30 @@ export function renderRoomScene(
     2
   );
 
-  // 4. Sliding Japanese Window on Left Wall (gx=0, gy: 1.1..2.9)
-  drawWallWindow(ctx, iso, wallH, palette, state.weather === 'hujan', timeSec);
+  // 4. Sliding Japanese Window with Sheer Curtains + Wall AC Unit on Left Wall
+  drawWallWindow(ctx, iso, wallH, palette, isRaining, timeSec);
+  drawWallAC(ctx, iso, wallH, state.day >= 2);
 
-  // 5. Corkboard / Bill Board on Right Wall (gy=0, gx: 2.3..3.5)
+  // 5. Right Wall Props: Corkboard, Hanging Mini Shelf, Optional Tokyo Poster
   drawWallBoard(ctx, iso, wallH, hoveredObjId === 'board' || nearObjId === 'board');
-
-  // Optional unlockable Tokyo/Hiragana Poster on Right Wall (gy=0, gx: 0.7..1.8)
+  drawWallShelf(ctx, iso, wallH);
   if (state.decorUnlocked.includes('poster')) {
     drawWallPoster(ctx, iso, wallH);
   }
 
-  // 6. Tutorial glowing target or click target indicator
+  // Kitchen tiled backsplash on lower-left wall
+  drawKitchenBacksplash(ctx, iso, wallH);
+
+  // 6. Diagonal Sunlight Shaft across floor from the window!
+  if (!isRaining) {
+    const winFloorA = gridToScreen(0.05, 1.25, iso);
+    const winFloorB = gridToScreen(0.05, 2.95, iso);
+    const beamEndA = gridToScreen(2.9, 1.9, iso);
+    const beamEndB = gridToScreen(2.9, 3.8, iso);
+    drawPoly(ctx, [winFloorA, winFloorB, beamEndB, beamEndA], palette.sunbeam, 'transparent', 0);
+  }
+
+  // 7. Tutorial glowing target or click target indicator
   if (state.tutorialStep === 0 && state.screen === 'playing') {
     const tutPos = gridToScreen(3.2, 3.0, iso);
     const pulse = 0.75 + Math.sin(timeSec * 5) * 0.25;
@@ -289,13 +348,19 @@ export function renderRoomScene(
     ctx.restore();
   }
 
-  // 7. Depth-Sorted Renderables (Furniture + Decor + Player)
+  // 8. Depth-Sorted Renderables (Furniture + Decor + Player)
   interface RenderItem {
     depth: number;
     draw: () => void;
   }
 
   const items: RenderItem[] = [];
+
+  // Zabuton floor cushion beside the desk
+  items.push({
+    depth: 4.1 + 1.85,
+    draw: () => drawZabuton(ctx, iso),
+  });
 
   // Futon
   items.push({
@@ -323,7 +388,7 @@ export function renderRoomScene(
     draw: () => drawKitchen(ctx, iso, hoveredObjId === 'kitchen' || nearObjId === 'kitchen', timeSec),
   });
 
-  // Red Suitcase & Cardboard Box (authentic newly-arrived vibe!)
+  // Red Suitcase & Cardboard Box
   items.push({
     depth: 2.3 + 5.1,
     draw: () => drawSuitcaseAndBox(ctx, iso),
@@ -337,7 +402,7 @@ export function renderRoomScene(
     });
   }
 
-  // Front Door / Genkan
+  // Front Door / Genkan + Shoes & Umbrella
   items.push({
     depth: 4.9 + 4.3 + 1.0,
     draw: () => drawDoor(ctx, iso, wallH, hoveredObjId === 'door' || nearObjId === 'door'),
@@ -352,21 +417,38 @@ export function renderRoomScene(
   items.sort((a, b) => a.depth - b.depth);
   items.forEach((it) => it.draw());
 
-  // 8. Ambient time-of-day wash
+  // 9. Floating Cozy Dust Motes in sunlight (or soft firefly warmth at night)
+  if (!isRaining) {
+    ctx.save();
+    for (let i = 0; i < 8; i++) {
+      const mPos = gridToScreen(1.4 + ((i * 0.73) % 3.1), 1.6 + ((i * 0.59) % 2.4), iso);
+      const driftX = Math.sin(timeSec * 0.7 + i * 1.4) * 9;
+      const driftY = Math.cos(timeSec * 0.5 + i * 2.1) * 7 - 28 - (i % 3) * 14;
+      const alpha = 0.25 + Math.sin(timeSec * 1.6 + i) * 0.18;
+      ctx.fillStyle = palette.isNight
+        ? `rgba(255, 224, 150, ${alpha * 0.6})`
+        : `rgba(255, 248, 214, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(mPos.x + driftX, mPos.y + driftY, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 10. Ambient time-of-day wash & warm lamp glow
   ctx.fillStyle = palette.tint;
   ctx.fillRect(0, 0, width, height);
 
-  // Warm lamp light cone at night
   if (palette.isNight && state.decorUnlocked.includes('lamp')) {
     const lampPt = gridToScreen(4.3, 1.0, iso);
-    const rg = ctx.createRadialGradient(lampPt.x, lampPt.y - 36, 8, lampPt.x, lampPt.y - 20, iso.tileW * 2.4);
-    rg.addColorStop(0, 'rgba(255, 206, 112, 0.35)');
+    const rg = ctx.createRadialGradient(lampPt.x, lampPt.y - 36, 8, lampPt.x, lampPt.y - 20, iso.tileW * 2.6);
+    rg.addColorStop(0, 'rgba(255, 206, 112, 0.38)');
     rg.addColorStop(1, 'rgba(255, 206, 112, 0)');
     ctx.fillStyle = rg;
     ctx.fillRect(0, 0, width, height);
   }
 
-  // 9. Floating Interaction Label on Hovered or Nearby Object (hide briefly while player speaks to avoid overlap)
+  // 11. Floating Interaction Label on Hovered or Nearby Object
   const activeId = hoveredObjId || nearObjId;
   if (activeId && state.screen === 'playing' && (!player.bubbleText || player.bubbleTimer <= 0 || hoveredObjId)) {
     const obj = ROOM_OBJECTS.find((o) => o.id === activeId);
@@ -374,6 +456,61 @@ export function renderRoomScene(
       drawObjectTooltip(ctx, iso, obj);
     }
   }
+}
+
+function drawTatamiArea(ctx: CanvasRenderingContext2D, iso: IsoOrigin): void {
+  const t0 = gridToScreen(1.15, 1.25, iso);
+  const t1 = gridToScreen(4.55, 1.25, iso);
+  const t2 = gridToScreen(4.55, 4.15, iso);
+  const t3 = gridToScreen(1.15, 4.15, iso);
+
+  // Dark sage brocade border (heri)
+  drawPoly(ctx, [t0, t1, t2, t3], '#586d4c', INK, 2);
+
+  // Two authentic tatami panels side by side
+  const midTop = gridToScreen(2.85, 1.35, iso);
+  const midBot = gridToScreen(2.85, 4.05, iso);
+
+  const pA0 = gridToScreen(1.25, 1.35, iso);
+  const pA1 = gridToScreen(2.78, 1.35, iso);
+  const pA2 = gridToScreen(2.78, 4.05, iso);
+  const pA3 = gridToScreen(1.25, 4.05, iso);
+  drawPoly(ctx, [pA0, pA1, pA2, pA3], '#cfd7a2', '#586d4c', 1.5);
+
+  const pB0 = gridToScreen(2.92, 1.35, iso);
+  const pB1 = gridToScreen(4.45, 1.35, iso);
+  const pB2 = gridToScreen(4.45, 4.05, iso);
+  const pB3 = gridToScreen(2.92, 4.05, iso);
+  drawPoly(ctx, [pB0, pB1, pB2, pB3], '#d8e0ac', '#586d4c', 1.5);
+
+  // Subtle woven tatami reed lines
+  ctx.save();
+  ctx.strokeStyle = 'rgba(104, 118, 68, 0.25)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i <= 7; i++) {
+    const gy = 1.35 + i * (2.7 / 8);
+    const l1 = gridToScreen(1.27, gy, iso);
+    const l2 = gridToScreen(2.76, gy, iso);
+    ctx.beginPath();
+    ctx.moveTo(l1.x, l1.y);
+    ctx.lineTo(l2.x, l2.y);
+    ctx.stroke();
+
+    const r1 = gridToScreen(2.94, gy, iso);
+    const r2 = gridToScreen(4.43, gy, iso);
+    ctx.beginPath();
+    ctx.moveTo(r1.x, r1.y);
+    ctx.lineTo(r2.x, r2.y);
+    ctx.stroke();
+  }
+  // Center seam highlight
+  ctx.strokeStyle = '#47593d';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(midTop.x, midTop.y);
+  ctx.lineTo(midBot.x, midBot.y);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawWallWindow(
@@ -384,25 +521,19 @@ function drawWallWindow(
   isRaining: boolean,
   timeSec: number
 ): void {
-  const b0 = gridToScreen(0, 1.2, iso);
-  const b1 = gridToScreen(0, 3.0, iso);
-  const botOff = wallH * 0.34;
-  const topOff = wallH * 0.84;
+  const b0 = gridToScreen(0, 1.15, iso);
+  const b1 = gridToScreen(0, 3.05, iso);
+  const botOff = wallH * 0.32;
+  const topOff = wallH * 0.82;
 
   const p0 = { x: b0.x, y: b0.y - topOff };
   const p1 = { x: b1.x, y: b1.y - topOff };
   const p2 = { x: b1.x, y: b1.y - botOff };
   const p3 = { x: b0.x, y: b0.y - botOff };
 
-  // Sky gradient inside window
   const sGrad = ctx.createLinearGradient(p0.x, p0.y, p2.x, p2.y);
-  if (isRaining && !palette.isNight) {
-    sGrad.addColorStop(0, '#6c8094');
-    sGrad.addColorStop(1, '#9fb0bd');
-  } else {
-    sGrad.addColorStop(0, palette.skyTop);
-    sGrad.addColorStop(1, palette.skyBottom);
-  }
+  sGrad.addColorStop(0, palette.skyTop);
+  sGrad.addColorStop(1, palette.skyBottom);
 
   ctx.save();
   ctx.beginPath();
@@ -415,38 +546,36 @@ function drawWallWindow(
   ctx.fill();
   ctx.clip();
 
-  // Distant Tokyo rooftops silhouette
+  // Distant Tokyo rooftops & power line silhouette
   ctx.fillStyle = palette.isNight ? '#21293d' : isRaining ? '#626f7a' : '#b89485';
   const midY = (p2.y + p3.y) * 0.5 - 6;
-  ctx.fillRect(p1.x - 10, midY, Math.abs(p0.x - p1.x) + 20, 40);
+  ctx.fillRect(p1.x - 10, midY, Math.abs(p0.x - p1.x) + 20, 44);
 
   if (isRaining) {
-    // Cozy diagonal falling raindrops outside the window
-    ctx.strokeStyle = 'rgba(225, 240, 255, 0.72)';
+    ctx.strokeStyle = 'rgba(225, 240, 255, 0.78)';
     ctx.lineWidth = 1.4;
-    for (let i = 0; i < 14; i++) {
-      const progress = (timeSec * 1.9 + i * 0.23) % 1;
-      const rx = p1.x + ((i * 19) % Math.max(40, Math.abs(p0.x - p1.x)));
-      const ry = p0.y - 10 + progress * (Math.abs(p2.y - p0.y) + 30);
+    for (let i = 0; i < 16; i++) {
+      const progress = (timeSec * 2.0 + i * 0.21) % 1;
+      const rx = p1.x + ((i * 17) % Math.max(40, Math.abs(p0.x - p1.x)));
+      const ry = p0.y - 10 + progress * (Math.abs(p2.y - p0.y) + 32);
       ctx.beginPath();
       ctx.moveTo(rx, ry);
       ctx.lineTo(rx - 4, ry + 11);
       ctx.stroke();
     }
   } else if (palette.isNight) {
-    // Twinkling stars
     ctx.fillStyle = '#fff5cc';
-    for (let i = 0; i < 6; i++) {
-      const sx = p1.x + (p0.x - p1.x) * (0.18 + i * 0.14);
-      const sy = p1.y + (p0.y - p1.y) * (0.18 + i * 0.14) + 12 + (i % 2) * 14;
+    for (let i = 0; i < 7; i++) {
+      const sx = p1.x + (p0.x - p1.x) * (0.16 + i * 0.12);
+      const sy = p1.y + (p0.y - p1.y) * (0.16 + i * 0.12) + 10 + (i % 2) * 14;
       const r = 1.3 + Math.sin(timeSec * 3 + i) * 0.6;
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
       ctx.fill();
     }
   } else {
-    // Soft sun / cloud
-    ctx.fillStyle = 'rgba(255, 250, 232, 0.8)';
+    // Soft sun & drifting cloud
+    ctx.fillStyle = 'rgba(255, 250, 232, 0.85)';
     const cx = (p0.x + p1.x) * 0.5 + Math.sin(timeSec * 0.3) * 6;
     const cy = (p0.y + p1.y) * 0.5 + 18;
     ctx.beginPath();
@@ -456,7 +585,7 @@ function drawWallWindow(
   }
   ctx.restore();
 
-  // Wooden window frame & center sash
+  // Wooden frame & center sash
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -474,6 +603,79 @@ function drawWallWindow(
   ctx.moveTo(midTop.x, midTop.y);
   ctx.lineTo(midBot.x, midBot.y);
   ctx.stroke();
+
+  // Cozy cream tied curtains on both edges of the window
+  const cWidth = 13;
+  drawPoly(
+    ctx,
+    [
+      { x: p0.x - 2, y: p0.y - 3 },
+      { x: p0.x - cWidth, y: p0.y + 4 },
+      { x: p3.x - cWidth * 0.7, y: p3.y + 2 },
+      { x: p3.x - 2, y: p3.y - 1 },
+    ],
+    'rgba(248, 236, 214, 0.92)',
+    INK,
+    1.5
+  );
+  drawPoly(
+    ctx,
+    [
+      { x: p1.x + 2, y: p1.y - 3 },
+      { x: p1.x + cWidth, y: p1.y - 8 },
+      { x: p2.x + cWidth * 0.7, y: p2.y - 4 },
+      { x: p2.x + 2, y: p2.y + 2 },
+    ],
+    'rgba(248, 236, 214, 0.92)',
+    INK,
+    1.5
+  );
+}
+
+function drawWallAC(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: number, isWarmMode: boolean): void {
+  const b0 = gridToScreen(0, 3.85, iso);
+  const b1 = gridToScreen(0, 5.15, iso);
+  const topOff = wallH * 0.86;
+  const botOff = wallH * 0.69;
+  const pts = [
+    { x: b0.x, y: b0.y - topOff },
+    { x: b1.x, y: b1.y - topOff },
+    { x: b1.x, y: b1.y - botOff },
+    { x: b0.x, y: b0.y - botOff },
+  ];
+  drawPoly(ctx, pts, '#f7f3ea', INK, 1.8);
+
+  // Air vent line & tiny glowing LED indicator
+  ctx.strokeStyle = '#998b7c';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(b0.x - 4, b0.y - botOff - 4);
+  ctx.lineTo(b1.x + 4, b1.y - botOff - 4);
+  ctx.stroke();
+
+  ctx.fillStyle = isWarmMode ? '#f08a38' : '#56b870';
+  ctx.beginPath();
+  ctx.arc(b0.x - 7, b0.y - (topOff + botOff) * 0.5, 2.3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawKitchenBacksplash(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: number): void {
+  const b0 = gridToScreen(0, 3.5, iso);
+  const b1 = gridToScreen(0, 5.2, iso);
+  const botOff = wallH * 0.28;
+  const topOff = wallH * 0.56;
+  drawPoly(
+    ctx,
+    [
+      { x: b0.x, y: b0.y - topOff },
+      { x: b1.x, y: b1.y - topOff },
+      { x: b1.x, y: b1.y - botOff },
+      { x: b0.x, y: b0.y - botOff },
+    ],
+    '#f4ebd9',
+    '#bfa88e',
+    1.2
+  );
 }
 
 function drawWallBoard(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: number, highlight: boolean): void {
@@ -487,25 +689,53 @@ function drawWallBoard(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: num
     { x: b1.x, y: b1.y - botOff },
     { x: b0.x, y: b0.y - botOff },
   ];
-  drawPoly(ctx, pts, highlight ? '#d9a468' : '#c6925c', highlight ? '#ffbe52' : INK, highlight ? 3 : 2.2);
+  drawPoly(ctx, pts, highlight ? '#dea768' : '#c6925c', highlight ? '#ffbe52' : INK, highlight ? 3 : 2.2);
 
-  // Two small pinned papers (bill + vocab note)
   const midX = (b0.x + b1.x) * 0.5;
   const midY = (b0.y + b1.y) * 0.5 - (botOff + topOff) * 0.5;
   ctx.fillStyle = '#fff9ec';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 1.2;
-  ctx.fillRect(midX - 18, midY - 12, 16, 19);
-  ctx.strokeRect(midX - 18, midY - 12, 16, 19);
-  // Red stamp on rent paper
+  ctx.fillRect(midX - 19, midY - 13, 17, 20);
+  ctx.strokeRect(midX - 19, midY - 13, 17, 20);
   ctx.fillStyle = '#d14b3c';
   ctx.beginPath();
-  ctx.arc(midX - 10, midY - 2, 3, 0, Math.PI * 2);
+  ctx.arc(midX - 10.5, midY - 2, 3, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = '#dff0dc';
-  ctx.fillRect(midX + 3, midY - 6, 15, 16);
-  ctx.strokeRect(midX + 3, midY - 6, 15, 16);
+  ctx.fillRect(midX + 3, midY - 7, 16, 17);
+  ctx.strokeRect(midX + 3, midY - 7, 16, 17);
+}
+
+function drawWallShelf(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: number): void {
+  const b0 = gridToScreen(4.15, 0.05, iso);
+  const b1 = gridToScreen(5.35, 0.05, iso);
+  const off = wallH * 0.62;
+  drawPoly(
+    ctx,
+    [
+      { x: b0.x, y: b0.y - off - 6 },
+      { x: b1.x, y: b1.y - off - 6 },
+      { x: b1.x, y: b1.y - off },
+      { x: b0.x, y: b0.y - off },
+    ],
+    '#a6764c',
+    INK,
+    1.6
+  );
+
+  // Tiny colorful books & teacup sitting on wall shelf
+  const mx = (b0.x + b1.x) * 0.5;
+  const my = (b0.y + b1.y) * 0.5 - off - 6;
+  const colors = ['#c95843', '#3b7d65', '#e5a93c'];
+  colors.forEach((c, idx) => {
+    ctx.fillStyle = c;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(mx - 18 + idx * 7, my - 13 + idx * 2, 6, 13);
+    ctx.strokeRect(mx - 18 + idx * 7, my - 13 + idx * 2, 6, 13);
+  });
 }
 
 function drawWallPoster(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: number): void {
@@ -525,7 +755,6 @@ function drawWallPoster(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: nu
     INK,
     1.8
   );
-  // Little Mount Fuji motif on poster
   const cx = (b0.x + b1.x) * 0.5;
   const cy = (b0.y + b1.y) * 0.5 - (botOff + topOff) * 0.5;
   ctx.fillStyle = '#4a6e8a';
@@ -541,13 +770,18 @@ function drawWallPoster(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: nu
   ctx.fill();
 }
 
+function drawZabuton(ctx: CanvasRenderingContext2D, iso: IsoOrigin): void {
+  drawIsoBox(ctx, iso, 4.45, 1.75, 0.72, 0.72, 5, '#d67e56', '#b5633e', '#99502f', 1.5);
+}
+
 function drawFuton(ctx: CanvasRenderingContext2D, iso: IsoOrigin, highlight: boolean): void {
   const h = Math.max(10, iso.tileH * 0.28);
   drawIsoBox(ctx, iso, 0.85, 0.75, 2.0, 1.3, h, '#fbf4e6', '#e7dbc6', '#d8c8af', highlight ? 2.8 : 2);
-  // Cozy sage-teal blanket covering lower 2/3 of futon
-  drawIsoBox(ctx, iso, 1.45, 0.78, 1.38, 1.24, h + 4, '#568d77', '#3f6e5c', '#355c4c', 1.8);
-  // Soft cream pillow
-  drawIsoBox(ctx, iso, 0.96, 1.0, 0.45, 0.82, h + 7, '#fffdf8', '#eadcc6', '#dfd0b8', 1.6);
+  // Folded cream quilt cuff + sage blanket
+  drawIsoBox(ctx, iso, 1.36, 0.77, 0.24, 1.26, h + 5, '#fffaf0', '#e8dcc7', '#d8cab2', 1.5);
+  drawIsoBox(ctx, iso, 1.56, 0.78, 1.27, 1.24, h + 4, '#568d77', '#3f6e5c', '#355c4c', 1.8);
+  // Fluffy pillow
+  drawIsoBox(ctx, iso, 0.94, 1.0, 0.44, 0.82, h + 7, '#fffdf8', '#eadcc6', '#dfd0b8', 1.6);
 }
 
 function drawDesk(
@@ -559,13 +793,11 @@ function drawDesk(
   timeSec: number
 ): void {
   const deskH = iso.tileH * 0.72;
-  // Legs
   drawIsoBox(ctx, iso, 4.05, 0.55, 0.16, 0.16, deskH, '#8c5d3c', '#7a4f31', '#653f25', 1.5);
   drawIsoBox(ctx, iso, 5.42, 0.55, 0.16, 0.16, deskH, '#8c5d3c', '#7a4f31', '#653f25', 1.5);
   drawIsoBox(ctx, iso, 4.05, 1.42, 0.16, 0.16, deskH, '#8c5d3c', '#7a4f31', '#653f25', 1.5);
   drawIsoBox(ctx, iso, 5.42, 1.42, 0.16, 0.16, deskH, '#8c5d3c', '#7a4f31', '#653f25', 1.5);
 
-  // Tabletop
   const topOrigin = { ...iso, originY: iso.originY - deskH };
   drawIsoBox(
     ctx,
@@ -581,10 +813,10 @@ function drawDesk(
     highlight ? 2.8 : 2
   );
 
-  // Laptop base + open screen
+  // Laptop + glowing screen
   const lapIso = { ...iso, originY: iso.originY - deskH - 8 };
-  drawIsoBox(ctx, lapIso, 4.5, 0.82, 0.56, 0.45, 4, '#6b7582', '#525b66', '#404852', 1.4);
-  const s0 = gridToScreen(4.52, 0.82, lapIso);
+  drawIsoBox(ctx, lapIso, 4.48, 0.82, 0.58, 0.45, 4, '#6b7582', '#525b66', '#404852', 1.4);
+  const s0 = gridToScreen(4.5, 0.82, lapIso);
   const s1 = gridToScreen(5.04, 0.82, lapIso);
   const scrH = iso.tileH * 0.48;
   drawPoly(
@@ -600,8 +832,9 @@ function drawDesk(
     1.6
   );
 
-  // Study notebook on desk
-  drawIsoBox(ctx, lapIso, 5.15, 0.95, 0.32, 0.38, 3, '#ffdf91', '#e0ba67', '#c9a04d', 1.3);
+  // Study notebook + ceramic mug
+  drawIsoBox(ctx, lapIso, 5.14, 0.96, 0.34, 0.38, 3, '#ffdf91', '#e0ba67', '#c9a04d', 1.3);
+  drawIsoBox(ctx, lapIso, 5.2, 0.62, 0.18, 0.18, 9, '#fff7ec', '#d97b54', '#b8613d', 1.3);
 
   // Optional Warm Desk Lamp
   if (hasLamp) {
@@ -639,20 +872,35 @@ function drawKitchen(ctx: CanvasRenderingContext2D, iso: IsoOrigin, highlight: b
     highlight ? 2.8 : 2
   );
 
-  // Rice Cooker on counter
+  // Small dish towel hanging on counter side
+  const tw0 = gridToScreen(1.56, 4.5, iso);
+  const tw1 = gridToScreen(1.56, 4.95, iso);
+  drawPoly(
+    ctx,
+    [
+      { x: tw0.x, y: tw0.y - counterH * 0.72 },
+      { x: tw1.x, y: tw1.y - counterH * 0.72 },
+      { x: tw1.x, y: tw1.y - counterH * 0.28 },
+      { x: tw0.x, y: tw0.y - counterH * 0.28 },
+    ],
+    '#d97b54',
+    INK,
+    1.3
+  );
+
+  // Rice Cooker + subtle green LED + rising steam curls
   const rcIso = { ...iso, originY: iso.originY - counterH };
   drawIsoBox(ctx, rcIso, 0.7, 3.85, 0.56, 0.56, 16, '#fff8ef', '#e3d8ca', '#d1c3b2', 1.6);
 
-  // Rising warm steam wisps
   const st = gridToScreen(0.98, 4.13, rcIso);
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 250, 240, 0.72)';
+  ctx.strokeStyle = 'rgba(255, 250, 240, 0.76)';
   ctx.lineWidth = 2;
   ctx.lineCap = 'round';
   for (let i = 0; i < 2; i++) {
     const phase = (timeSec * 1.4 + i * 0.5) % 1;
-    const yOff = 18 + phase * 18;
-    const xOff = Math.sin(timeSec * 3 + i * 2) * 3 + (i === 0 ? -4 : 4);
+    const yOff = 18 + phase * 19;
+    const xOff = Math.sin(timeSec * 3 + i * 2) * 3.5 + (i === 0 ? -4 : 4);
     ctx.globalAlpha = 1 - phase;
     ctx.beginPath();
     ctx.moveTo(st.x + xOff, st.y - yOff);
@@ -663,10 +911,14 @@ function drawKitchen(ctx: CanvasRenderingContext2D, iso: IsoOrigin, highlight: b
 }
 
 function drawSuitcaseAndBox(ctx: CanvasRenderingContext2D, iso: IsoOrigin): void {
-  // Cardboard moving box
+  // Cardboard moving box with tape line
   drawIsoBox(ctx, iso, 1.5, 4.9, 0.7, 0.65, 22, '#d8aa72', '#bd8c55', '#a67642', 1.8);
-  // Red travel suitcase (classic merantau detail!)
+  // Red travel suitcase with handle bar
   drawIsoBox(ctx, iso, 2.35, 5.0, 0.8, 0.45, 26, '#cf5946', '#b34332', '#943526', 1.8);
+  const hPt = gridToScreen(2.75, 5.22, iso);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(hPt.x - 6, hPt.y - 36, 12, 10);
 }
 
 function drawMonsteraPlant(ctx: CanvasRenderingContext2D, iso: IsoOrigin, timeSec: number): void {
@@ -690,14 +942,18 @@ function drawMonsteraPlant(ctx: CanvasRenderingContext2D, iso: IsoOrigin, timeSe
 }
 
 function drawDoor(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: number, highlight: boolean): void {
-  // Welcome mat on genkan floor
+  // Genkan recessed mat
   const m0 = gridToScreen(4.65, 4.05, iso);
   const m1 = gridToScreen(5.75, 4.05, iso);
   const m2 = gridToScreen(5.75, 5.2, iso);
   const m3 = gridToScreen(4.65, 5.2, iso);
   drawPoly(ctx, [m0, m1, m2, m3], highlight ? '#f2cf8d' : '#a88464', INK, 1.8);
 
-  // Door threshold frame on front-right edge
+  // Pair of neatly parked sneakers at the genkan!
+  drawIsoBox(ctx, iso, 4.82, 4.78, 0.24, 0.14, 5, '#ece4d8', '#3c4d66', '#2e3c52', 1.2);
+  drawIsoBox(ctx, iso, 4.86, 4.98, 0.24, 0.14, 5, '#ece4d8', '#3c4d66', '#2e3c52', 1.2);
+
+  // Door frame & panel
   const d0 = gridToScreen(5.82, 4.0, iso);
   const d1 = gridToScreen(5.82, 5.25, iso);
   const dh = wallH * 0.72;
@@ -713,6 +969,7 @@ function drawDoor(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: number, 
     highlight ? '#ffbe52' : INK,
     highlight ? 3 : 2.2
   );
+
   // Door knob
   const knob = { x: (d0.x + d1.x) * 0.5 + 4, y: (d0.y + d1.y) * 0.5 - dh * 0.45 };
   ctx.fillStyle = '#ffcf6b';
@@ -722,72 +979,99 @@ function drawDoor(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: number, 
   ctx.arc(knob.x, knob.y, 4, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+
+  // Small terracotta umbrella stand with clear vinyl umbrella beside the door
+  drawIsoBox(ctx, iso, 5.42, 3.62, 0.28, 0.28, 12, '#c8734d', '#b05d3a', '#964a2b', 1.4);
+  const umb = gridToScreen(5.56, 3.76, iso);
+  ctx.strokeStyle = '#d8e9f2';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(umb.x, umb.y - 10);
+  ctx.lineTo(umb.x + 2, umb.y - 30);
+  ctx.stroke();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(umb.x + 4, umb.y - 31, 3.2, Math.PI, Math.PI * 2);
+  ctx.stroke();
 }
 
 function drawProtagonist(ctx: CanvasRenderingContext2D, iso: IsoOrigin, p: PlayerVisual, timeSec: number): void {
   const pos = gridToScreen(p.gx, p.gy, iso);
-  const scale = Math.max(0.75, Math.min(1.15, iso.tileW / 92));
+  const scale = Math.max(0.76, Math.min(1.16, iso.tileW / 90));
   const bob = p.isMoving ? Math.abs(Math.sin(p.walkPhase * 10)) * 5 : Math.sin(timeSec * 3) * 1.4;
-  const legSwing = p.isMoving ? Math.sin(p.walkPhase * 10) * 5 : 0;
+  const legSwing = p.isMoving ? Math.sin(p.walkPhase * 10) * 5.5 : 0;
 
   ctx.save();
   ctx.translate(pos.x, pos.y);
   ctx.scale(scale, scale);
 
   // Soft ground shadow
-  ctx.fillStyle = 'rgba(74, 46, 32, 0.24)';
+  ctx.fillStyle = 'rgba(74, 46, 32, 0.25)';
   ctx.beginPath();
   ctx.ellipse(0, 2, 16, 8, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.translate(0, -bob);
 
-  // Legs (warm navy trousers + sneakers)
+  // Legs (navy pants + cream sneakers)
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.2;
   ctx.fillStyle = '#3c4d66';
   ctx.beginPath();
-  ctx.roundRect(-9, -20 + legSwing * 0.4, 7, 18, 3);
-  ctx.roundRect(2, -20 - legSwing * 0.4, 7, 18, 3);
+  ctx.roundRect(-9, -20 + legSwing * 0.4, 7, 17, 3);
+  ctx.roundRect(2, -20 - legSwing * 0.4, 7, 17, 3);
   ctx.fill();
   ctx.stroke();
 
-  // Torso (cozy terracotta-olive casual jacket over cream shirt)
-  ctx.fillStyle = '#3d7362';
+  // Swinging arms
+  ctx.fillStyle = '#5c7c5d';
   ctx.beginPath();
-  ctx.roundRect(-13, -44, 26, 27, 9);
+  ctx.roundRect(-16, -40 - legSwing * 0.3, 6, 17, 3);
+  ctx.roundRect(10, -40 + legSwing * 0.3, 6, 17, 3);
   ctx.fill();
   ctx.stroke();
 
-  // Inner cream shirt V
+  // Torso (sage-olive jacket matching portrait_raka.webp)
+  ctx.fillStyle = '#688a68';
+  ctx.beginPath();
+  ctx.roundRect(-12, -44, 24, 27, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  // Inner cream shirt
   ctx.fillStyle = '#fff5e4';
   ctx.beginPath();
-  ctx.moveTo(-4, -43);
-  ctx.lineTo(4, -43);
-  ctx.lineTo(0, -31);
-  ctx.closePath();
+  ctx.roundRect(-4.5, -43, 9, 22, 2);
   ctx.fill();
 
-  // Head (warm skin tone + friendly hand-drawn look)
-  ctx.fillStyle = '#f2c79d';
+  // Head
+  ctx.fillStyle = '#f2c496';
   ctx.beginPath();
   ctx.arc(0, -56, 15, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Hair (neat short dark brown hair)
+  // Subtle warm cheek blush
+  const dir = p.facingLeft ? -2.4 : 2.4;
+  ctx.fillStyle = 'rgba(224, 118, 92, 0.32)';
+  ctx.beginPath();
+  ctx.ellipse(-7.5 + dir, -51, 3.2, 1.8, 0, 0, Math.PI * 2);
+  ctx.ellipse(7.5 + dir, -51, 3.2, 1.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hair (neat layered dark brown matching portrait_raka)
   ctx.fillStyle = '#3d251b';
   ctx.beginPath();
-  ctx.arc(0, -60, 15.5, Math.PI * 0.92, Math.PI * 2.08);
+  ctx.arc(0, -60, 15.6, Math.PI * 0.92, Math.PI * 2.08);
   ctx.lineTo(13, -55);
-  ctx.quadraticCurveTo(4, -63, -4, -56);
-  ctx.quadraticCurveTo(-10, -61, -14, -54);
+  ctx.quadraticCurveTo(5, -63, -3, -56);
+  ctx.quadraticCurveTo(-9, -62, -14, -54);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Eyes (shifted slightly toward facing direction + occasional blink)
-  const dir = p.facingLeft ? -2.5 : 2.5;
+  // Eyes with occasional natural blink
   const blink = Math.sin(timeSec * 0.9) > 0.97;
   ctx.fillStyle = INK;
   if (blink) {
@@ -809,7 +1093,7 @@ function drawProtagonist(ctx: CanvasRenderingContext2D, iso: IsoOrigin, p: Playe
   ctx.arc(dir, -50, 3.2, 0.15 * Math.PI, 0.85 * Math.PI);
   ctx.stroke();
 
-  // Floating speech/thought bubble if active
+  // Speech/thought bubble
   if (p.bubbleText && p.bubbleTimer > 0) {
     ctx.font = '700 12px "Nunito", ui-rounded, system-ui, sans-serif';
     const textW = ctx.measureText(p.bubbleText).width;
@@ -819,13 +1103,13 @@ function drawProtagonist(ctx: CanvasRenderingContext2D, iso: IsoOrigin, p: Playe
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(-bw / 2, -104, bw, bh, 12);
+    ctx.roundRect(-bw / 2, -106, bw, bh, 12);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = INK;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(p.bubbleText, 0, -90);
+    ctx.fillText(p.bubbleText, 0, -92);
   }
 
   ctx.restore();
@@ -843,7 +1127,6 @@ function drawObjectTooltip(ctx: CanvasRenderingContext2D, iso: IsoOrigin, obj: R
   const x = pt.x - w / 2;
   const y = pt.y - 68;
 
-  // Solid drop shadow matching reference pill aesthetic
   ctx.fillStyle = '#5a311e';
   ctx.beginPath();
   ctx.roundRect(x, y + 3, w, h, 16);

@@ -974,3 +974,143 @@ body {
   color: var(--teal);
   font-weight: 800;
 }
+
+/* ===== v0.3 Illustrated Title Screen, Cutscene Frames & Tactile Polish ===== */
+.title-illustrated {
+  background: #e2b993;
+  overflow: hidden;
+}
+
+.title-bg-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 68% center;
+  z-index: 0;
+  animation: gentlePan 18s ease-in-out infinite alternate;
+}
+
+@keyframes gentlePan {
+  from { transform: scale(1.01); }
+  to { transform: scale(1.045); }
+}
+
+.title-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    95deg,
+    rgba(64, 34, 18, 0.36) 0%,
+    rgba(64, 34, 18, 0.16) 44%,
+    rgba(64, 34, 18, 0.02) 72%,
+    rgba(64, 34, 18, 0.08) 100%
+  );
+  z-index: 1;
+  pointer-events: none;
+}
+
+.title-illustrated .title-top,
+.title-illustrated .title-hero,
+.title-illustrated .title-footer-note {
+  position: relative;
+  z-index: 3;
+}
+
+.title-illustrated .title-hero {
+  background: linear-gradient(180deg, rgba(255, 253, 246, 0.95) 0%, rgba(255, 242, 219, 0.94) 100%);
+  backdrop-filter: blur(2px);
+}
+
+/* Invisible cozy hotspot over the sleeping ginger cat on the balcony railing */
+.cat-hotspot {
+  position: absolute;
+  right: 11%;
+  bottom: 24%;
+  width: 15%;
+  height: 22%;
+  z-index: 2;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.cat-hotspot:hover {
+  background: radial-gradient(circle, rgba(255, 224, 140, 0.22) 0%, transparent 70%);
+}
+
+/* Illustrated Prologue Frame */
+.intro-art-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  border: 2.4px solid var(--ink);
+  overflow: hidden;
+  margin-bottom: 14px;
+  background: #ebd0a9;
+  box-shadow: 0 4px 0 rgba(90, 49, 30, 0.25);
+}
+
+.intro-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  animation: introZoom 12s ease-out forwards;
+}
+
+@keyframes introZoom {
+  from { transform: scale(1.06); }
+  to { transform: scale(1); }
+}
+
+.intro-art-frame .intro-jp-whisper {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  background: rgba(255, 253, 246, 0.94);
+  box-shadow: 0 2px 0 rgba(74, 46, 32, 0.45);
+}
+
+/* Polaroid Portrait Image */
+.polaroid-art {
+  overflow: hidden;
+  padding: 0;
+}
+
+.polaroid-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Curled top-right corner accent on parchment modals */
+.parchment-modal::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 24px;
+  height: 24px;
+  background: linear-gradient(225deg, rgba(168, 126, 82, 0.32) 48%, #f2d8b1 50%, #e4c190 100%);
+  border-bottom-left-radius: 8px;
+  border-top-right-radius: 17px;
+  pointer-events: none;
+}
+
+.stat-gauge-inner svg {
+  display: block;
+}
+
+@media (max-width: 640px) {
+  .title-bg-art {
+    object-position: 76% center;
+  }
+  .cat-hotspot {
+    display: none;
+  }
+}

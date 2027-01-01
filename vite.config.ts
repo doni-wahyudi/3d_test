@@ -8,7 +8,7 @@ export default defineConfig(() => {
     plugins: isSingle ? [viteSingleFile()] : [],
     build: {
       outDir: isSingle ? 'dist-single' : 'dist',
-      assetsInlineLimit: isSingle ? 100_000_000 : 4096,
+      assetsInlineLimit: isSingle ? 100_000_000 : 16384,
     },
   };
 });
