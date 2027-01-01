@@ -5,13 +5,16 @@ import type {
   KonbiniProduct,
   ParcelItem,
   StoryEvent,
+  VocabEntry,
 } from '../types/game';
-import { JP_VOCAB } from '../packs/jp/vocab';
+import { JP_VOCAB, JP_VOCAB_LIST } from '../packs/jp/vocab';
 import { formatSentenceWithVocab, isVocabUnderstood } from '../engine/languageSystem';
 
 export interface KonbiniCashierModalState {
   type: 'konbini_cashier';
   product: KonbiniProduct;
+  paidPrice: number;
+  discounted: boolean;
   prompt: CashierPrompt;
   translated: boolean;
   timeLeft: number; // seconds
@@ -26,7 +29,14 @@ export interface ParcelSortModalState {
   correctCount: number;
   translatedCurrent: boolean;
   lastFeedback: string | null;
-  finished?: { yen: number; xp: number; bond: number; summary: string };
+  finished?: {
+    yen: number;
+    bonusNote: string;
+    xp: number;
+    bond: number;
+    summary: string;
+    promotedLabel?: string;
+  };
 }
 
 export interface FreelanceBuilderModalState {
@@ -34,7 +44,35 @@ export interface FreelanceBuilderModalState {
   brief: FreelanceBrief;
   selections: Record<string, string>;
   translated: boolean;
-  result?: { matched: number; total: number; yen: number; xp: number; bond: number; feedback: string };
+  result?: {
+    matched: number;
+    total: number;
+    yen: number;
+    bonusNote: string;
+    xp: number;
+    bond: number;
+    feedback: string;
+    promotedLabel?: string;
+  };
+}
+
+export interface FlashcardQuestion {
+  vocab: VocabEntry;
+  choices: { id: string; meaning: string }[];
+}
+
+export interface FlashcardQuizModalState {
+  type: 'flashcard_quiz';
+  questions: FlashcardQuestion[];
+  index: number;
+  correctCount: number;
+  lastFeedback: string | null;
+  learnedIds: string[];
+  finished?: {
+    xp: number;
+    mental: number;
+    summary: string;
+  };
 }
 
 export interface StoryEventModalState {
@@ -49,6 +87,38 @@ export interface StoryEventModalState {
   };
 }
 
+export function buildFlashcardQuiz(state: GameState): FlashcardQuestion[] {
+  const unlearned = JP_VOCAB_LIST.filter((v) => !state.learnedVocab.includes(v.id));
+  const learned = JP_VOCAB_LIST.filter((v) => state.learnedVocab.includes(v.id));
+
+  // Mix: prioritize 2 unlearned + 1 learned (or fallback to any 3 unique words)
+  const shuffledUnlearned = [...unlearned].sort(() => Math.random() - 0.5);
+  const shuffledLearned = [...learned].sort(() => Math.random() - 0.5);
+  const picked: VocabEntry[] = [];
+
+  for (const v of shuffledUnlearned) {
+    if (picked.length < 2) picked.push(v);
+  }
+  for (const v of shuffledLearned) {
+    if (picked.length < 3) picked.push(v);
+  }
+  for (const v of [...JP_VOCAB_LIST].sort(() => Math.random() - 0.5)) {
+    if (picked.length < 3 && !picked.some((p) => p.id === v.id)) {
+      picked.push(v);
+    }
+  }
+
+  return picked.map((vocab) => {
+    const distractors = JP_VOCAB_LIST.filter((v) => v.id !== vocab.id)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 2);
+    const choices = [vocab, ...distractors]
+      .sort(() => Math.random() - 0.5)
+      .map((item) => ({ id: item.id, meaning: item.meaning }));
+    return { vocab, choices };
+  });
+}
+
 export function renderKonbiniCashierHTML(state: GameState, m: KonbiniCashierModalState): string {
   const v = JP_VOCAB[m.prompt.vocabId];
   const known = isVocabUnderstood(state, m.prompt.vocabId, m.translated);
@@ -61,7 +131,10 @@ export function renderKonbiniCashierHTML(state: GameState, m: KonbiniCashierModa
         <div class="modal-header">
           <div>
             <h2>🧾 Meja Kasir Konbini</h2>
-            <p class="modal-subtitle">Membeli: ${m.product.icon} ${JP_VOCAB[m.product.vocabId].jp} (¥${m.product.price})</p>
+            <p class="modal-subtitle">
+              Membeli: ${m.product.icon} ${JP_VOCAB[m.product.vocabId].jp}
+              (<strong>¥${m.paidPrice}</strong>${m.discounted ? ` · <span style="color:var(--coral);">🏷️ Diskon Malam 割引 -30%!</span>` : ''})
+            </p>
           </div>
           ${
             !m.result
@@ -106,7 +179,7 @@ export function renderKonbiniCashierHTML(state: GameState, m: KonbiniCashierModa
               </div>
               <div class="modal-footer">
                 <span></span>
-                <button class="btn btn-primary" data-action="finish-konbini">Kembali ke Kamar →</button>
+                <button class="btn btn-primary" data-action="finish-konbini">Selesai Belanja →</button>
               </div>
             `
             : `
@@ -147,17 +220,28 @@ export function renderParcelSortHTML(state: GameState, m: ParcelSortModalState):
             </div>
           </div>
 
+          ${
+            m.finished.promotedLabel
+              ? `<div class="rank-banner">🏅 NAIK JENJANG KARIER! Kini kamu: <strong>${m.finished.promotedLabel}</strong></div>`
+              : ''
+          }
+
           <div class="jp-dialogue-box" style="background:#eef8ec;border-color:var(--sage);">
             <div class="jp-speaker">Senpai Sato</div>
             <p style="margin:0;font-size:14.5px;line-height:1.55;">${m.finished.summary}</p>
             <p style="margin:10px 0 0;font-size:13px;font-weight:800;color:var(--sage);">
               +¥${m.finished.yen.toLocaleString('id-ID')} · +${m.finished.xp} XP Bahasa · +${m.finished.bond} Keakraban Senpai
             </p>
+            ${
+              m.finished.bonusNote
+                ? `<p style="margin:4px 0 0;font-size:12px;color:var(--teal);font-weight:700;">${m.finished.bonusNote}</p>`
+                : ''
+            }
           </div>
 
           <div class="modal-footer">
             <span></span>
-            <button class="btn btn-primary" data-action="finish-work">Pulang ke Kamar →</button>
+            <button class="btn btn-primary" data-action="finish-work">Selesai Shift →</button>
           </div>
         </div>
       </div>
@@ -213,7 +297,7 @@ export function renderParcelSortHTML(state: GameState, m: ParcelSortModalState):
             🧊 Ruang Pendingin / Chiller (Bahan Dingin)
           </button>
           <button class="btn option-btn" data-action="sort-parcel" data-zone="express">
-            ⚡ Jalur Kirim Kilat (Sangat Mendesak)
+            ⚡ Jalur Kirim Kilat (Sangat Mendesak / Terjadwal)
           </button>
         </div>
 
@@ -239,7 +323,7 @@ export function renderFreelanceBuilderHTML(state: GameState, m: FreelanceBuilder
         <div class="modal-header">
           <div>
             <h2>💻 ${b.title}</h2>
-            <p class="modal-subtitle">Klien: ${b.clientName} · Potensi bayaran: ¥${b.rewardYen.toLocaleString('id-ID')}</p>
+            <p class="modal-subtitle">Klien: ${b.clientName} · Potensi bayaran dasar: ¥${b.rewardYen.toLocaleString('id-ID')}</p>
           </div>
         </div>
 
@@ -254,12 +338,22 @@ export function renderFreelanceBuilderHTML(state: GameState, m: FreelanceBuilder
         ${
           m.result
             ? `
+              ${
+                m.result.promotedLabel
+                  ? `<div class="rank-banner">🏅 NAIK JENJANG KARIER! Kini kamu: <strong>${m.result.promotedLabel}</strong></div>`
+                  : ''
+              }
               <div class="jp-dialogue-box" style="background:${m.result.matched === m.result.total ? '#eef8ec' : '#fff3e8'};border-color:${m.result.matched === m.result.total ? 'var(--sage)' : 'var(--coral)'};">
                 <strong>Evaluasi Klien (${m.result.matched}/${m.result.total} spesifikasi cocok)</strong>
                 <p style="margin:6px 0 0;font-size:14px;line-height:1.5;">${m.result.feedback}</p>
                 <p style="margin:8px 0 0;font-size:13px;font-weight:800;color:var(--sage);">
                   +¥${m.result.yen.toLocaleString('id-ID')} · +${m.result.xp} XP Bahasa · +${m.result.bond} Keakraban Klien
                 </p>
+                ${
+                  m.result.bonusNote
+                    ? `<p style="margin:4px 0 0;font-size:12px;color:var(--teal);font-weight:700;">${m.result.bonusNote}</p>`
+                    : ''
+                }
               </div>
               <div class="modal-footer">
                 <span></span>
@@ -301,6 +395,91 @@ export function renderFreelanceBuilderHTML(state: GameState, m: FreelanceBuilder
               </div>
             `
         }
+      </div>
+    </div>
+  `;
+}
+
+export function renderFlashcardQuizHTML(m: FlashcardQuizModalState): string {
+  const total = m.questions.length;
+
+  if (m.finished) {
+    return `
+      <div class="modal-backdrop">
+        <div class="parchment-modal" style="max-width:560px;">
+          <div class="modal-header">
+            <div>
+              <h2>🃏 Latihan Flashcard Selesai!</h2>
+              <p class="modal-subtitle">Skor kamu: <strong>${m.correctCount} / ${total} benar</strong></p>
+            </div>
+          </div>
+
+          <div class="jp-dialogue-box" style="background:#eef8ec;border-color:var(--sage);">
+            <p style="margin:0;font-size:14.5px;line-height:1.55;">${m.finished.summary}</p>
+            <p style="margin:10px 0 0;font-size:13px;font-weight:800;color:var(--sage);">
+              +${m.finished.xp} XP Bahasa${m.finished.mental > 0 ? ` · +${m.finished.mental} Mental` : ''}
+            </p>
+            ${
+              m.learnedIds.length > 0
+                ? `<p style="margin:6px 0 0;font-size:12.5px;color:var(--teal);font-weight:700;">
+                    📖 Kosakata tercatat: ${m.learnedIds
+                      .map((id) => (JP_VOCAB[id] ? `${JP_VOCAB[id].jp} (${JP_VOCAB[id].romaji})` : ''))
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>`
+                : ''
+            }
+          </div>
+
+          <div class="modal-footer">
+            <span></span>
+            <button class="btn btn-primary" data-action="finish-flashcard">Simpan Catatan →</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const q = m.questions[m.index];
+  return `
+    <div class="modal-backdrop">
+      <div class="parchment-modal" style="max-width:580px;">
+        <div class="modal-header">
+          <div>
+            <h2>🃏 Latihan Flashcard Jepang (日本語練習)</h2>
+            <p class="modal-subtitle">Kartu <strong>${m.index + 1} / ${total}</strong> · Benar: ${m.correctCount} · Kategori: ${q.vocab.category}</p>
+          </div>
+          <button class="btn btn-sm" data-action="close-modal">✕</button>
+        </div>
+
+        <div class="progress-bar-wrap" style="height:9px;">
+          <div class="progress-bar-fill" style="width:${Math.round((m.index / total) * 100)}%"></div>
+        </div>
+
+        ${
+          m.lastFeedback
+            ? `<div style="font-size:12.5px;font-weight:800;color:var(--teal);margin:6px 0;">${m.lastFeedback}</div>`
+            : ''
+        }
+
+        <div class="flashcard-box">
+          <div class="flashcard-jp">${q.vocab.jp}</div>
+          <div class="flashcard-romaji">${q.vocab.romaji}</div>
+          <div class="flashcard-hint">💡 Petunjuk: ${q.vocab.hint}</div>
+        </div>
+
+        <div style="font-size:13px;font-weight:800;margin:10px 0 6px;">Apa arti kosakata Jepang di atas?</div>
+        <div class="option-list">
+          ${q.choices
+            .map(
+              (c) => `
+              <button class="btn option-btn" data-action="answer-flashcard" data-choice-id="${c.id}">
+                📖 ${c.meaning}
+              </button>
+            `
+            )
+            .join('')}
+        </div>
       </div>
     </div>
   `;

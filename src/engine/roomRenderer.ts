@@ -996,7 +996,7 @@ function drawDoor(ctx: CanvasRenderingContext2D, iso: IsoOrigin, wallH: number, 
   ctx.stroke();
 }
 
-function drawProtagonist(ctx: CanvasRenderingContext2D, iso: IsoOrigin, p: PlayerVisual, timeSec: number): void {
+export function drawProtagonist(ctx: CanvasRenderingContext2D, iso: IsoOrigin, p: PlayerVisual, timeSec: number): void {
   const pos = gridToScreen(p.gx, p.gy, iso);
   const scale = Math.max(0.76, Math.min(1.16, iso.tileW / 90));
   const bob = p.isMoving ? Math.abs(Math.sin(p.walkPhase * 10)) * 5 : Math.sin(timeSec * 3) * 1.4;

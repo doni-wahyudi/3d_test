@@ -1,4 +1,12 @@
-import type { GameState, StoryEvent, TimeBlock, WeatherType } from '../types/game';
+import type {
+  CareerPath,
+  DiaryEntry,
+  GameState,
+  KonbiniProduct,
+  StoryEvent,
+  TimeBlock,
+  WeatherType,
+} from '../types/game';
 import { DAILY_STORY_EVENTS } from '../packs/jp/storyEvents';
 
 const STORAGE_KEY = 'merantau_jepang_proto_v2';
@@ -14,10 +22,123 @@ export const TIME_LABELS: Record<TimeBlock, { label: string; clock: string; icon
   malam: { label: 'Malam', clock: '21.00', icon: '🌙' },
 };
 
+export interface CareerRankInfo {
+  rank: 1 | 2 | 3;
+  jpTitle: string;
+  label: string;
+  bonusYen: number;
+  nextCount: number | null;
+}
+
+export function getCareerRankInfo(path: CareerPath, workCount: number): CareerRankInfo {
+  const isFreelance = path === 'freelance';
+  if (workCount >= 6) {
+    return {
+      rank: 3,
+      jpTitle: isFreelance ? '信頼クリエイター' : 'シフトリーダー',
+      label: isFreelance ? 'Kreator Rekomendasi' : 'Koordinator Shift',
+      bonusYen: isFreelance ? 1400 : 1200,
+      nextCount: null,
+    };
+  }
+  if (workCount >= 3) {
+    return {
+      rank: 2,
+      jpTitle: isFreelance ? '常連デザイナー' : '頼れるスタッフ',
+      label: isFreelance ? 'Klien Tetap Lokal' : 'Staf Andal',
+      bonusYen: isFreelance ? 700 : 600,
+      nextCount: 6,
+    };
+  }
+  return {
+    rank: 1,
+    jpTitle: isFreelance ? '駆け出し' : '新人',
+    label: isFreelance ? 'Desainer Pemula' : 'Pemagang Baru',
+    bonusYen: 0,
+    nextCount: 3,
+  };
+}
+
+export function getStreakBonusYen(streak: number): number {
+  if (streak < 2) return 0;
+  return 250 * Math.min(streak, 4);
+}
+
+export function isNightDiscountActive(state: GameState): boolean {
+  return state.timeBlock === 'malam';
+}
+
+export function getKonbiniPrice(
+  state: GameState,
+  product: KonbiniProduct
+): { price: number; discounted: boolean; originalPrice: number } {
+  if (isNightDiscountActive(state) && product.nightDiscountEligible) {
+    return {
+      price: Math.round(product.price * 0.7),
+      discounted: true,
+      originalPrice: product.price,
+    };
+  }
+  return {
+    price: product.price,
+    discounted: false,
+    originalPrice: product.price,
+  };
+}
+
+export function addDiaryEntry(
+  state: GameState,
+  entry: Omit<DiaryEntry, 'id' | 'day'> & { day?: number }
+): void {
+  const day = entry.day ?? state.day;
+  const dup = state.diaryEntries.find((d) => d.day === day && d.title === entry.title);
+  if (dup) return;
+  state.diaryEntries.unshift({
+    id: `diary-${day}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    day,
+    icon: entry.icon,
+    title: entry.title,
+    note: entry.note,
+  });
+  if (state.diaryEntries.length > 40) {
+    state.diaryEntries.length = 40;
+  }
+}
+
+export function recordWorkCompletion(state: GameState): {
+  promotedTo: CareerRankInfo | null;
+  rankInfo: CareerRankInfo;
+  streakBonusYen: number;
+} {
+  const prevRank = getCareerRankInfo(state.path, state.workCount).rank;
+  if (state.lastWorkDay === state.day - 1) {
+    state.workStreak += 1;
+  } else if (state.lastWorkDay !== state.day) {
+    state.workStreak = 1;
+  }
+  state.lastWorkDay = state.day;
+  state.workCount += 1;
+
+  const rankInfo = getCareerRankInfo(state.path, state.workCount);
+  const promotedTo = rankInfo.rank > prevRank ? rankInfo : null;
+  const streakBonusYen = getStreakBonusYen(state.workStreak);
+
+  if (promotedTo) {
+    addDiaryEntry(state, {
+      icon: '🏅',
+      title: `Naik Jenjang Karier: Rank ${promotedTo.rank} (${promotedTo.label})`,
+      note: `Kerja kerasku diakui! Kini menyandang gelar ${promotedTo.jpTitle} dengan bonus +¥${promotedTo.bonusYen.toLocaleString('id-ID')} per pekerjaan.`,
+    });
+  }
+
+  return { promotedTo, rankInfo, streakBonusYen };
+}
+
 export function createInitialState(): GameState {
   return {
     playerName: 'Raka',
     screen: 'title',
+    location: 'room',
     introSlide: 0,
     day: 1,
     timeBlock: 'pagi',
@@ -27,6 +148,9 @@ export function createInitialState(): GameState {
     rentDueDay: 7,
     rentAmount: 18000,
     path: 'belum_pilih',
+    workCount: 0,
+    workStreak: 0,
+    lastWorkDay: 0,
     stats: {
       lapar: 76,
       energi: 88,
@@ -38,9 +162,19 @@ export function createInitialState(): GameState {
       kenji: 15,
       mentor: 10,
       ibu: 55,
+      hana: 10,
     },
     learnedVocab: ['sumimasen'],
     seenEvents: [],
+    diaryEntries: [
+      {
+        id: 'diary-day1-arrive',
+        day: 1,
+        icon: '✈️',
+        title: 'Hari Pertama di Apartemen Sakura-sou',
+        note: 'Koper merah sudah terparkir di kamar 1K. Bahasa Jepang masih nol, tapi langkah pertama resmi dimulai!',
+      },
+    ],
     inventory: [
       {
         id: 'onigiri',
@@ -55,6 +189,11 @@ export function createInitialState(): GameState {
     workedToday: false,
     calledHomeToday: false,
     visitedParkToday: false,
+    pettedStreetCatToday: false,
+    usedLaundryToday: false,
+    registeredAddress: false,
+    hasInsurance: false,
+    hasIcCard: false,
     tutorialStep: 0,
     messages: [
       {
@@ -76,6 +215,7 @@ export function createInitialState(): GameState {
       },
     ],
     soundEnabled: true,
+    bgmEnabled: false,
     endingReached: null,
   };
 }
@@ -97,18 +237,21 @@ export function applyStatDelta(
     bondKenji: number;
     bondMentor: number;
     bondIbu: number;
+    bondHana: number;
   }>
 ): void {
   if (deltas.lapar) state.stats.lapar = clampStat(state.stats.lapar + deltas.lapar);
   if (deltas.energi) state.stats.energi = clampStat(state.stats.energi + deltas.energi);
   if (deltas.mental) state.stats.mental = clampStat(state.stats.mental + deltas.mental);
   if (deltas.kesehatan) state.stats.kesehatan = clampStat(state.stats.kesehatan + deltas.kesehatan);
-  if (deltas.bahasaXp) state.stats.bahasaXp = Math.max(0, Math.min(300, Math.round(state.stats.bahasaXp + deltas.bahasaXp)));
+  if (deltas.bahasaXp)
+    state.stats.bahasaXp = Math.max(0, Math.min(350, Math.round(state.stats.bahasaXp + deltas.bahasaXp)));
   if (deltas.yen) state.yen = Math.max(0, Math.round(state.yen + deltas.yen));
   if (deltas.remitYen) state.totalRemittedYen += Math.max(0, Math.round(deltas.remitYen));
   if (deltas.bondKenji) state.bonds.kenji = clampStat(state.bonds.kenji + deltas.bondKenji);
   if (deltas.bondMentor) state.bonds.mentor = clampStat(state.bonds.mentor + deltas.bondMentor);
   if (deltas.bondIbu) state.bonds.ibu = clampStat(state.bonds.ibu + deltas.bondIbu);
+  if (deltas.bondHana) state.bonds.hana = clampStat(state.bonds.hana + deltas.bondHana);
 }
 
 export function getBondLabel(score: number): string {
@@ -149,11 +292,19 @@ export function advanceTimeBlock(state: GameState): { wrappedDay: boolean; rentE
 
 export function sleepToNextDay(state: GameState): { wrappedDay: boolean; rentEvent: null | 'paid' | 'failed' } {
   state.day += 1;
+  state.location = 'room';
   state.timeBlock = 'pagi';
   state.weather = rollWeatherForDay(state.day);
   state.workedToday = false;
   state.calledHomeToday = false;
   state.visitedParkToday = false;
+  state.pettedStreetCatToday = false;
+  state.usedLaundryToday = false;
+
+  // Reset streak if player skipped yesterday completely
+  if (state.lastWorkDay < state.day - 2) {
+    state.workStreak = 0;
+  }
 
   const hasLamp = state.decorUnlocked.includes('lamp');
   const hasPlant = state.decorUnlocked.includes('plant');
@@ -167,10 +318,11 @@ export function sleepToNextDay(state: GameState): { wrappedDay: boolean; rentEve
   // Dynamic messages on milestone days
   if (state.day === 4) {
     state.messages.unshift({
-      id: 'msg-ibu-day4',
-      sender: 'Ibu (Indonesia)',
-      role: 'Keluarga',
-      text: 'Di sini hujan rintik-rintik. Gimana kerjaan di sana, Nak? Kalau capek, coba jalan-jalan ke taman dekat apartemen biar segar ya.',
+      id: 'msg-cityhall-day4',
+      sender: 'Balai Kota Sakura (区役所)',
+      role: 'Surat Resmi',
+      text: 'Pemberitahuan penduduk baru: mohon segera mendaftarkan alamat 「住民票」 dan mengambil kartu asuransi 「保険証」 di gedung 区役所 utara taman.',
+      jpId: 'kuyakusho',
       day: 4,
       unread: true,
     });
@@ -179,9 +331,37 @@ export function sleepToNextDay(state: GameState): { wrappedDay: boolean; rentEve
       id: 'msg-kenji-day6',
       sender: 'Kenji (Kamar 202)',
       role: 'Tetangga',
-      text: 'もうすぐ「家賃」の日だね！大丈夫ですか？',
+      text: 'もうすぐ「家賃」の日だね！大丈夫ですか？Kalau bingung naik kereta di さくら駅, tanya petugas stasiun saja ya!',
       jpId: 'yachin',
       day: 6,
+      unread: true,
+    });
+  } else if (state.day === 9) {
+    state.messages.unshift({
+      id: 'msg-ibu-day9',
+      sender: 'Ibu (Indonesia)',
+      role: 'Keluarga',
+      text: 'Sudah masuk minggu kedua ya, Nak! Ibu bangga sekali kamu kuat bertahan. Kalau baju basah karena hujan, jangan lupa ke tempat cuci koin ya.',
+      day: 9,
+      unread: true,
+    });
+  } else if (state.day === 12) {
+    state.messages.unshift({
+      id: 'msg-hana-day12',
+      sender: 'Obaachan Hana',
+      role: 'Warga Sakura',
+      text: '今日は「祭り」の日よ！Datanglah ke dekat Taman Sakura nanti sore untuk melihat lentera merah-putih ya, Nak!',
+      jpId: 'matsuri',
+      day: 12,
+      unread: true,
+    });
+  } else if (state.day === 14) {
+    state.messages.unshift({
+      id: 'msg-ibu-day14',
+      sender: 'Ibu (Indonesia)',
+      role: 'Keluarga',
+      text: 'Besok sudah dua minggu penuh kamu di Tokyo! Apa pun hasilnya, Ibu sangat bangga atas keberanianmu melangkah sejauh ini. Tetap jaga kesehatan ya, Nak.',
+      day: 14,
       unread: true,
     });
   }
@@ -205,6 +385,11 @@ export function sleepToNextDay(state: GameState): { wrappedDay: boolean; rentEve
         day: state.day,
         unread: true,
       });
+      addDiaryEntry(state, {
+        icon: '🏠',
+        title: `Sewa Kamar 家賃 Lunas (Hari ${state.day - 1})`,
+        note: `Berhasil membayar tagihan sewa mingguan ¥${state.rentAmount.toLocaleString('id-ID')} tepat waktu!`,
+      });
     } else {
       rentEvent = 'failed';
       state.endingReached = 'burnout';
@@ -212,7 +397,18 @@ export function sleepToNextDay(state: GameState): { wrappedDay: boolean; rentEve
   }
 
   if (!state.endingReached && state.day >= 15) {
-    if (state.stats.bahasaXp >= 130 && state.yen >= 18000) {
+    const careerRank = getCareerRankInfo(state.path, state.workCount).rank;
+    if (
+      state.stats.bahasaXp >= 160 &&
+      state.yen >= 18000 &&
+      state.registeredAddress &&
+      state.bonds.kenji >= 45 &&
+      state.totalRemittedYen >= 3000
+    ) {
+      state.endingReached = 'rumah_kedua';
+    } else if (careerRank >= 3 && state.bonds.mentor >= 65 && state.yen >= 20000) {
+      state.endingReached = 'bintang_karier';
+    } else if (state.stats.bahasaXp >= 130 && state.yen >= 15000) {
       state.endingReached = 'mandiri';
     } else {
       state.endingReached = 'pulang_modal';
@@ -230,6 +426,11 @@ function hydrateState(raw: Partial<GameState>): GameState {
     ...raw,
     stats: { ...base.stats, ...(raw.stats ?? {}) },
     bonds: { ...base.bonds, ...(raw.bonds ?? {}) },
+    workCount: typeof raw.workCount === 'number' ? raw.workCount : 0,
+    workStreak: typeof raw.workStreak === 'number' ? raw.workStreak : 0,
+    lastWorkDay: typeof raw.lastWorkDay === 'number' ? raw.lastWorkDay : 0,
+    bgmEnabled: typeof raw.bgmEnabled === 'boolean' ? raw.bgmEnabled : false,
+    diaryEntries: Array.isArray(raw.diaryEntries) && raw.diaryEntries.length > 0 ? raw.diaryEntries : base.diaryEntries,
     seenEvents: Array.isArray(raw.seenEvents) ? raw.seenEvents : [],
     learnedVocab: Array.isArray(raw.learnedVocab) ? raw.learnedVocab : base.learnedVocab,
     decorUnlocked: Array.isArray(raw.decorUnlocked) ? raw.decorUnlocked : [],

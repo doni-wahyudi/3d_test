@@ -1,4 +1,11 @@
-import type { CashierPrompt, FreelanceBrief, KonbiniProduct, ParcelItem, RoomObject } from '../../types/game';
+import type {
+  CashierPrompt,
+  CookingRecipe,
+  FreelanceBrief,
+  KonbiniProduct,
+  ParcelItem,
+  RoomObject,
+} from '../../types/game';
 
 export const INTRO_SLIDES = [
   {
@@ -46,7 +53,7 @@ export const ROOM_OBJECTS: RoomObject[] = [
     depth: 1.1,
     interactX: 4.3,
     interactY: 2.1,
-    actionLabel: 'Belajar / Kerja Laptop',
+    actionLabel: 'Belajar / Flashcard / Kerja',
     icon: '💻',
   },
   {
@@ -58,7 +65,7 @@ export const ROOM_OBJECTS: RoomObject[] = [
     depth: 1.6,
     interactX: 2.1,
     interactY: 4.2,
-    actionLabel: 'Masak / Makan',
+    actionLabel: 'Masak 自炊 / Makan',
     icon: '🍚',
   },
   {
@@ -71,7 +78,7 @@ export const ROOM_OBJECTS: RoomObject[] = [
     depth: 0.5,
     interactX: 3.1,
     interactY: 1.4,
-    actionLabel: 'Tagihan, Relasi & Dekorasi',
+    actionLabel: 'Tagihan, Karier, Relasi & Dekorasi',
     icon: '📌',
   },
   {
@@ -84,7 +91,7 @@ export const ROOM_OBJECTS: RoomObject[] = [
     depth: 1.3,
     interactX: 4.2,
     interactY: 4.4,
-    actionLabel: 'Keluar (Konbini / Kerja / Taman)',
+    actionLabel: 'Keluar ke Kota Sakura',
     icon: '🚪',
   },
 ];
@@ -99,6 +106,7 @@ export const KONBINI_PRODUCTS: KonbiniProduct[] = [
     hungerRestore: 28,
     healthDelta: 2,
     description: 'Cepat dimakan, cocok saat buru-buru.',
+    nightDiscountEligible: true,
   },
   {
     id: 'bento',
@@ -108,7 +116,8 @@ export const KONBINI_PRODUCTS: KonbiniProduct[] = [
     tagColor: '#c95c3c',
     hungerRestore: 58,
     healthDelta: 6,
-    description: 'Mengenyangkan & seimbang, tapi lumayan menguras Yen.',
+    description: 'Mengenyangkan & seimbang, jauh lebih hemat saat Diskon Malam!',
+    nightDiscountEligible: true,
   },
   {
     id: 'ramen_instan',
@@ -128,7 +137,19 @@ export const KONBINI_PRODUCTS: KonbiniProduct[] = [
     tagColor: '#3f7d47',
     hungerRestore: 45,
     healthDelta: 10,
-    description: 'Bisa dimasak di kamar jadi 2 porsi hangat & sehat!',
+    description: 'Bisa dimasak di kamar jadi 2 porsi sehat atau dipadu Telur (自炊)!',
+    nightDiscountEligible: true,
+  },
+  {
+    id: 'tamago',
+    vocabId: 'tamago',
+    price: 220,
+    icon: '🥚',
+    tagColor: '#d49a3a',
+    hungerRestore: 24,
+    healthDelta: 6,
+    description: 'Isi 2 porsi masak! Padukan dengan Sayur di dapur untuk resep Nasi Telur Rantau (自炊).',
+    nightDiscountEligible: true,
   },
   {
     id: 'ocha',
@@ -139,6 +160,36 @@ export const KONBINI_PRODUCTS: KonbiniProduct[] = [
     hungerRestore: 14,
     healthDelta: 8,
     description: 'Teh hijau hangat untuk menenangkan pikiran di hari dingin.',
+  },
+];
+
+export const COOKING_RECIPES: CookingRecipe[] = [
+  {
+    id: 'recipe_nasi_telur_rantau',
+    name: 'Nasi Telur Kecap & Sayur Rantau',
+    jpTag: '自炊 (Jisui Spesial)',
+    icon: '🍳',
+    ingredients: [
+      { itemId: 'yasai', qty: 1 },
+      { itemId: 'tamago', qty: 1 },
+    ],
+    hungerRestore: 60,
+    healthDelta: 14,
+    mentalDelta: 12,
+    vocabIds: ['jisui', 'tamago', 'yasai'],
+    description: 'Aroma bawang, sayur tumis, dan telur dadar hangat — obat rindu masakan rumah yang super hemat!',
+  },
+  {
+    id: 'recipe_sup_sayur',
+    name: 'Sup Sayur Hangat Rice Cooker',
+    jpTag: '自炊 · 野菜スープ',
+    icon: '🍲',
+    ingredients: [{ itemId: 'yasai', qty: 1 }],
+    hungerRestore: 45,
+    healthDelta: 10,
+    mentalDelta: 6,
+    vocabIds: ['jisui', 'yasai'],
+    description: 'Praktis dimasak langsung di rice cooker kamar 1K, hangat untuk hari hujan.',
   },
 ];
 
@@ -283,6 +334,14 @@ export const PARCEL_POOL: ParcelItem[] = [
     visualHint: 'Kardus kue rapi dengan dua panah menghadap ke atas — tidak boleh tertindih/dibalik!',
     correctZone: 'fragile',
   },
+  {
+    id: 'p_express_2',
+    vocabId: 'nichiji',
+    labelJp: '日時指定',
+    visualIcon: '⏰',
+    visualHint: 'Stiker jam & kalender merah — paket terjadwal khusus yang harus langsung masuk jalur cepat!',
+    correctZone: 'express',
+  },
 ];
 
 export const FREELANCE_BRIEFS: FreelanceBrief[] = [
@@ -365,6 +424,47 @@ export const FREELANCE_BRIEFS: FreelanceBrief[] = [
     ],
     rewardYen: 6000,
     rewardXp: 24,
+    energyCost: 32,
+    hungerCost: 22,
+  },
+  {
+    id: 'brief_bookstore_flyer',
+    title: 'Pamflet Rekomendasi Buku — Toko Buku Aoyama',
+    clientName: 'Pemilik Toko Buku Aoyama',
+    jpBrief: '「おすすめ」の本と「割引」クーポンを「丁寧」にまとめてください！',
+    vocabIds: ['osusume', 'waribiki', 'teinei'],
+    contextHint: 'Toko buku lokal rekomendasi Ibu Tanaka ingin pamflet promo buku pilihan & kupon potongan harga yang rapi.',
+    specs: [
+      {
+        key: 'style',
+        label: '1. Fokus Konten Utama',
+        correctChoiceId: 'featured_books',
+        choices: [
+          { id: 'featured_books', label: 'Soroti Buku Rekomendasi (おすすめ)' },
+          { id: 'empty_shelf', label: 'Foto Rak Kosong Tanpa Judul' },
+        ],
+      },
+      {
+        key: 'color',
+        label: '2. Elemen Promo Wajib',
+        correctChoiceId: 'discount_coupon',
+        choices: [
+          { id: 'discount_coupon', label: 'Kupon Diskon Harga (割引)' },
+          { id: 'no_price', label: 'Hapus Semua Info Harga' },
+        ],
+      },
+      {
+        key: 'deadline',
+        label: '3. Kesan Tipografi & Tata Letak',
+        correctChoiceId: 'neat_polite',
+        choices: [
+          { id: 'neat_polite', label: 'Rapi, Teliti & Sopan (丁寧)' },
+          { id: 'messy_rush', label: 'Asal Jadi Tanpa Cek Ejaan' },
+        ],
+      },
+    ],
+    rewardYen: 6200,
+    rewardXp: 26,
     energyCost: 32,
     hungerCost: 22,
   },

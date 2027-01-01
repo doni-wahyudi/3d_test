@@ -8,7 +8,7 @@ export type ScreenMode = 'title' | 'intro' | 'path_select' | 'playing';
 
 export type VocabCategory = 'konbini' | 'kamar' | 'kerja' | 'harian';
 
-export type NpcId = 'kenji' | 'mentor' | 'ibu';
+export type NpcId = 'kenji' | 'mentor' | 'ibu' | 'hana';
 
 export interface VocabEntry {
   id: string;
@@ -39,7 +39,7 @@ export interface GameStats {
   energi: number;    // 0..100
   mental: number;    // 0..100
   kesehatan: number; // 0..100
-  bahasaXp: number;  // 0..300
+  bahasaXp: number;  // 0..350
 }
 
 export interface InventoryItem {
@@ -61,15 +61,44 @@ export interface ChatMessage {
   unread?: boolean;
 }
 
+export interface DiaryEntry {
+  id: string;
+  day: number;
+  icon: string;
+  title: string;
+  note: string;
+}
+
 export interface NpcBonds {
   kenji: number;  // 0..100
   mentor: number; // 0..100 (Senpai Sato / Ibu Tanaka)
   ibu: number;    // 0..100
+  hana: number;   // 0..100 (Obaachan Hana)
 }
+
+export type SceneLocation =
+  | 'room'
+  | 'town'
+  | 'konbini'
+  | 'warehouse'
+  | 'cafe'
+  | 'clinic'
+  | 'station'
+  | 'cityhall'
+  | 'laundry';
+
+export type EndingType =
+  | null
+  | 'rumah_kedua'
+  | 'bintang_karier'
+  | 'mandiri'
+  | 'pulang_modal'
+  | 'burnout';
 
 export interface GameState {
   playerName: string;
   screen: ScreenMode;
+  location: SceneLocation;
   introSlide: number;
   day: number;
   timeBlock: TimeBlock;
@@ -79,19 +108,29 @@ export interface GameState {
   rentDueDay: number;
   rentAmount: number;
   path: CareerPath;
+  workCount: number;        // Total shift / proyek diselesaikan (untuk Jenjang Karier)
+  workStreak: number;       // Hari berturut-turut bekerja (bonus streak)
+  lastWorkDay: number;      // Hari terakhir bekerja
   stats: GameStats;
   bonds: NpcBonds;
   learnedVocab: string[];
   seenEvents: string[];
+  diaryEntries: DiaryEntry[];
   inventory: InventoryItem[];
   decorUnlocked: string[];
   workedToday: boolean;
   calledHomeToday: boolean;
   visitedParkToday: boolean;
+  pettedStreetCatToday: boolean;
+  usedLaundryToday: boolean;
+  registeredAddress: boolean; // Registrasi alamat 住民票 di Balai Kota
+  hasInsurance: boolean;      // Kartu Asuransi Kesehatan 保険証 (diskon klinik!)
+  hasIcCard: boolean;         // Kartu IC kereta di Stasiun Sakura
   tutorialStep: number;
   messages: ChatMessage[];
   soundEnabled: boolean;
-  endingReached: null | 'mandiri' | 'pulang_modal' | 'burnout';
+  bgmEnabled: boolean;
+  endingReached: EndingType;
 }
 
 export interface KonbiniProduct {
@@ -102,6 +141,20 @@ export interface KonbiniProduct {
   tagColor: string;
   hungerRestore: number;
   healthDelta: number;
+  description: string;
+  nightDiscountEligible?: boolean;
+}
+
+export interface CookingRecipe {
+  id: string;
+  name: string;
+  jpTag: string;
+  icon: string;
+  ingredients: { itemId: string; qty: number }[];
+  hungerRestore: number;
+  healthDelta: number;
+  mentalDelta: number;
+  vocabIds: string[];
   description: string;
 }
 
@@ -158,6 +211,7 @@ export interface StoryChoice {
   jpHintId?: string;
   outcomeTitle: string;
   outcomeText: string;
+  diaryNote?: string;
   learnVocabIds?: string[];
   deltas?: Partial<{
     lapar: number;
@@ -170,6 +224,7 @@ export interface StoryChoice {
     bondKenji: number;
     bondMentor: number;
     bondIbu: number;
+    bondHana: number;
   }>;
   requiresYen?: number;
 }

@@ -1,0 +1,792 @@
+import type { GameState } from '../types/game';
+import {
+  BUILDING_INTERIORS,
+  type BuildingInteriorId,
+  type InteriorObject,
+} from '../packs/jp/interiors';
+import { getIsoOrigin, gridToScreen, ROOM_SIZE, type IsoOrigin } from './isoMath';
+import { drawProtagonist, type PlayerVisual } from './roomRenderer';
+
+const INK = '#4a2e20';
+
+function drawPoly(
+  ctx: CanvasRenderingContext2D,
+  pts: Array<{ x: number; y: number }>,
+  fill: string | CanvasGradient,
+  stroke = INK,
+  lineWidth = 2
+): void {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (lineWidth > 0) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+}
+
+function drawIsoBox(
+  ctx: CanvasRenderingContext2D,
+  iso: IsoOrigin,
+  gx: number,
+  gy: number,
+  w: number,
+  d: number,
+  hPx: number,
+  topColor: string,
+  leftColor: string,
+  rightColor: string,
+  lineWidth = 2
+): void {
+  const p0 = gridToScreen(gx, gy, iso);
+  const p1 = gridToScreen(gx + w, gy, iso);
+  const p2 = gridToScreen(gx + w, gy + d, iso);
+  const p3 = gridToScreen(gx, gy + d, iso);
+
+  const t0 = { x: p0.x, y: p0.y - hPx };
+  const t1 = { x: p1.x, y: p1.y - hPx };
+  const t2 = { x: p2.x, y: p2.y - hPx };
+  const t3 = { x: p3.x, y: p3.y - hPx };
+
+  drawPoly(ctx, [t3, t2, p2, p3], leftColor, INK, lineWidth);
+  drawPoly(ctx, [t1, t2, p2, p1], rightColor, INK, lineWidth);
+  drawPoly(ctx, [t0, t1, t2, t3], topColor, INK, lineWidth);
+}
+
+function getInteriorTheme(id: BuildingInteriorId) {
+  switch (id) {
+    case 'konbini':
+      return {
+        bgTop: '#d7e8dc',
+        bgBottom: '#bdd4c5',
+        floor: '#f5f1e6',
+        floorLine: 'rgba(130, 148, 134, 0.25)',
+        wallLeft: '#fdfaf0',
+        wallRight: '#f0eadb',
+        trim: '#2f6f57',
+        slabL: '#9ab0a1',
+        slabR: '#7e9686',
+      };
+    case 'warehouse':
+      return {
+        bgTop: '#c4bfb8',
+        bgBottom: '#a6a098',
+        floor: '#c9c4bc',
+        floorLine: 'rgba(92, 86, 80, 0.24)',
+        wallLeft: '#ded9d0',
+        wallRight: '#cfc9bf',
+        trim: '#e0983b',
+        slabL: '#8c867e',
+        slabR: '#736d66',
+      };
+    case 'cafe':
+      return {
+        bgTop: '#cfa582',
+        bgBottom: '#b08160',
+        floor: '#b58459',
+        floorLine: 'rgba(74, 46, 32, 0.34)',
+        wallLeft: '#f5e0c3',
+        wallRight: '#e8cda8',
+        trim: '#b8543d',
+        slabL: '#875a38',
+        slabR: '#6e472a',
+      };
+    case 'clinic':
+      return {
+        bgTop: '#d2e5dc',
+        bgBottom: '#b8d1c5',
+        floor: '#eef4ef',
+        floorLine: 'rgba(110, 145, 128, 0.22)',
+        wallLeft: '#f9fcf8',
+        wallRight: '#ebf2ec',
+        trim: '#6fa38c',
+        slabL: '#92b0a1',
+        slabR: '#79998a',
+      };
+    case 'station':
+      return {
+        bgTop: '#c5d8e2',
+        bgBottom: '#a5becb',
+        floor: '#e8e5dc',
+        floorLine: 'rgba(90, 108, 122, 0.24)',
+        wallLeft: '#f4f2ec',
+        wallRight: '#e6e2d8',
+        trim: '#446575',
+        slabL: '#869eab',
+        slabR: '#6d8694',
+      };
+    case 'cityhall':
+      return {
+        bgTop: '#d8d5cc',
+        bgBottom: '#beb9ad',
+        floor: '#efe9dc',
+        floorLine: 'rgba(110, 100, 86, 0.22)',
+        wallLeft: '#faf6ec',
+        wallRight: '#ede6d8',
+        trim: '#5f707d',
+        slabL: '#9c978c',
+        slabR: '#827d73',
+      };
+    case 'laundry':
+      return {
+        bgTop: '#cde3ef',
+        bgBottom: '#b1cfe0',
+        floor: '#f0f7fa',
+        floorLine: 'rgba(100, 145, 170, 0.22)',
+        wallLeft: '#fafdff',
+        wallRight: '#e9f3f8',
+        trim: '#5a99ba',
+        slabL: '#8cb3c7',
+        slabR: '#729bb0',
+      };
+  }
+}
+
+export function renderBuildingInterior(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  interiorId: BuildingInteriorId,
+  state: GameState,
+  player: PlayerVisual,
+  hoveredObjId: string | null,
+  nearObjId: string | null,
+  timeSec: number
+): void {
+  const def = BUILDING_INTERIORS[interiorId];
+  const theme = getInteriorTheme(interiorId);
+  const iso = getIsoOrigin(width, height);
+  const wallH = iso.tileH * 3.15;
+
+  const bg = ctx.createLinearGradient(0, 0, 0, height);
+  bg.addColorStop(0, theme.bgTop);
+  bg.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const f0 = gridToScreen(0, 0, iso);
+  const f1 = gridToScreen(ROOM_SIZE, 0, iso);
+  const f2 = gridToScreen(ROOM_SIZE, ROOM_SIZE, iso);
+  const f3 = gridToScreen(0, ROOM_SIZE, iso);
+
+  ctx.fillStyle = 'rgba(58, 32, 18, 0.16)';
+  ctx.beginPath();
+  ctx.moveTo(f0.x, f0.y + 24);
+  ctx.lineTo(f1.x + 12, f1.y + 28);
+  ctx.lineTo(f2.x, f2.y + 36);
+  ctx.lineTo(f3.x - 12, f3.y + 28);
+  ctx.closePath();
+  ctx.fill();
+
+  const slabH = Math.max(11, iso.tileH * 0.36);
+  drawPoly(ctx, [f3, f2, { x: f2.x, y: f2.y + slabH }, { x: f3.x, y: f3.y + slabH }], theme.slabL, INK, 2.2);
+  drawPoly(ctx, [f1, f2, { x: f2.x, y: f2.y + slabH }, { x: f1.x, y: f1.y + slabH }], theme.slabR, INK, 2.2);
+  drawPoly(ctx, [f0, f1, f2, f3], theme.floor, INK, 2.2);
+
+  ctx.save();
+  ctx.strokeStyle = theme.floorLine;
+  ctx.lineWidth = 1.1;
+  for (let i = 1; i < ROOM_SIZE; i++) {
+    const a1 = gridToScreen(i, 0, iso);
+    const b1 = gridToScreen(i, ROOM_SIZE, iso);
+    ctx.beginPath();
+    ctx.moveTo(a1.x, a1.y);
+    ctx.lineTo(b1.x, b1.y);
+    ctx.stroke();
+
+    if (interiorId !== 'cafe') {
+      const a2 = gridToScreen(0, i, iso);
+      const b2 = gridToScreen(ROOM_SIZE, i, iso);
+      ctx.beginPath();
+      ctx.moveTo(a2.x, a2.y);
+      ctx.lineTo(b2.x, b2.y);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Unique floor accents
+  if (interiorId === 'warehouse') {
+    const z0 = gridToScreen(0.8, 1.3, iso);
+    const z1 = gridToScreen(3.3, 1.3, iso);
+    const z2 = gridToScreen(3.3, 3.4, iso);
+    const z3 = gridToScreen(0.8, 3.4, iso);
+    drawPoly(ctx, [z0, z1, z2, z3], 'rgba(235, 185, 62, 0.16)', '#d99a2b', 2);
+  } else if (interiorId === 'cafe') {
+    const r0 = gridToScreen(1.8, 2.4, iso);
+    const r1 = gridToScreen(4.3, 2.4, iso);
+    const r2 = gridToScreen(4.3, 4.4, iso);
+    const r3 = gridToScreen(1.8, 4.4, iso);
+    drawPoly(ctx, [r0, r1, r2, r3], '#e8d0ad', '#9c6b43', 1.8);
+  } else if (interiorId === 'station') {
+    // Yellow tactile guiding path across station concourse!
+    const t0 = gridToScreen(2.2, 4.3, iso);
+    const t1 = gridToScreen(4.6, 4.3, iso);
+    const t2 = gridToScreen(4.6, 4.65, iso);
+    const t3 = gridToScreen(2.2, 4.65, iso);
+    drawPoly(ctx, [t0, t1, t2, t3], '#e5bd4b', '#b8922c', 1.2);
+  }
+
+  const wTop0 = { x: f0.x, y: f0.y - wallH };
+  const wTop1 = { x: f1.x, y: f1.y - wallH };
+  const wTop3 = { x: f3.x, y: f3.y - wallH };
+
+  drawPoly(ctx, [wTop3, wTop0, f0, f3], theme.wallLeft, INK, 2.2);
+  drawPoly(ctx, [wTop0, wTop1, f1, f0], theme.wallRight, INK, 2.2);
+
+  const stripeTop = wallH * 0.88;
+  const stripeBot = wallH * 0.78;
+  drawPoly(
+    ctx,
+    [{ x: f3.x, y: f3.y - stripeTop }, { x: f0.x, y: f0.y - stripeTop }, { x: f0.x, y: f0.y - stripeBot }, { x: f3.x, y: f3.y - stripeBot }],
+    theme.trim,
+    INK,
+    1.5
+  );
+  drawPoly(
+    ctx,
+    [{ x: f0.x, y: f0.y - stripeTop }, { x: f1.x, y: f1.y - stripeTop }, { x: f1.x, y: f1.y - stripeBot }, { x: f0.x, y: f0.y - stripeBot }],
+    theme.trim,
+    INK,
+    1.5
+  );
+
+  const thick = 8;
+  drawPoly(
+    ctx,
+    [{ x: wTop3.x - thick, y: wTop3.y - thick * 0.4 }, { x: wTop0.x, y: wTop0.y - thick * 0.7 }, wTop0, wTop3],
+    theme.slabL,
+    INK,
+    2
+  );
+  drawPoly(
+    ctx,
+    [{ x: wTop0.x, y: wTop0.y - thick * 0.7 }, { x: wTop1.x + thick, y: wTop1.y - thick * 0.4 }, wTop1, wTop0],
+    theme.slabR,
+    INK,
+    2
+  );
+
+  drawInteriorWallDetails(ctx, iso, wallH, interiorId, state.timeBlock === 'malam');
+
+  if (player.isMoving) {
+    const tgt = gridToScreen(player.targetGx, player.targetGy, iso);
+    const pulse = 0.55 + Math.sin(timeSec * 8) * 0.25;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 194, 82, ${pulse})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(tgt.x, tgt.y, iso.tileW * 0.24, iso.tileH * 0.24, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  interface RenderItem {
+    depth: number;
+    draw: () => void;
+  }
+  const items: RenderItem[] = [];
+
+  addBuildingFurniture(items, ctx, iso, interiorId, hoveredObjId, nearObjId, timeSec);
+
+  const doorHl = hoveredObjId === 'exit_door' || nearObjId === 'exit_door';
+  items.push({
+    depth: 4.9 + 4.3 + 1.0,
+    draw: () => drawExitDoor(ctx, iso, wallH, interiorId, doorHl),
+  });
+
+  items.push({
+    depth: def.npc.gx + def.npc.gy + 0.35,
+    draw: () => drawInteriorNpc(ctx, iso, def.npc, timeSec),
+  });
+
+  items.push({
+    depth: player.gx + player.gy + 0.45,
+    draw: () => drawProtagonist(ctx, iso, player, timeSec),
+  });
+
+  items.sort((a, b) => a.depth - b.depth);
+  items.forEach((it) => it.draw());
+
+  const activeId = hoveredObjId || nearObjId;
+  if (activeId && state.screen === 'playing' && (!player.bubbleText || player.bubbleTimer <= 0 || hoveredObjId)) {
+    const obj = def.objects.find((o) => o.id === activeId);
+    if (obj) drawInteriorTooltip(ctx, iso, obj);
+  }
+}
+
+function drawInteriorWallDetails(
+  ctx: CanvasRenderingContext2D,
+  iso: IsoOrigin,
+  wallH: number,
+  id: BuildingInteriorId,
+  isNight: boolean
+): void {
+  if (id === 'konbini') {
+    const b0 = gridToScreen(0.5, 0.04, iso);
+    const b1 = gridToScreen(2.7, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: b0.x, y: b0.y - wallH * 0.72 }, { x: b1.x, y: b1.y - wallH * 0.72 }, { x: b1.x, y: b1.y - 8 }, { x: b0.x, y: b0.y - 8 }],
+      '#d9f0f5',
+      INK,
+      2
+    );
+    ['#4ca173', '#e57b42', '#ffcf63', '#5c94bd'].forEach((c, i) => {
+      const yOff = 18 + i * 16;
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(b0.x + 6, b0.y - yOff);
+      ctx.lineTo(b1.x - 6, b1.y - yOff);
+      ctx.stroke();
+    });
+  } else if (id === 'cafe') {
+    const w0 = gridToScreen(0, 1.3, iso);
+    const w1 = gridToScreen(0, 3.2, iso);
+    drawPoly(
+      ctx,
+      [{ x: w0.x, y: w0.y - wallH * 0.74 }, { x: w1.x, y: w1.y - wallH * 0.74 }, { x: w1.x, y: w1.y - wallH * 0.28 }, { x: w0.x, y: w0.y - wallH * 0.28 }],
+      isNight ? '#304063' : '#fce4b3',
+      INK,
+      2.2
+    );
+    const c0 = gridToScreen(1.4, 0.04, iso);
+    const c1 = gridToScreen(3.1, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: c0.x, y: c0.y - wallH * 0.72 }, { x: c1.x, y: c1.y - wallH * 0.72 }, { x: c1.x, y: c1.y - wallH * 0.34 }, { x: c0.x, y: c0.y - wallH * 0.34 }],
+      '#394c42',
+      '#8f5e3b',
+      2.6
+    );
+  } else if (id === 'clinic') {
+    const p0 = gridToScreen(1.2, 0.04, iso);
+    const p1 = gridToScreen(2.5, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: p0.x, y: p0.y - wallH * 0.72 }, { x: p1.x, y: p1.y - wallH * 0.72 }, { x: p1.x, y: p1.y - wallH * 0.32 }, { x: p0.x, y: p0.y - wallH * 0.32 }],
+      '#fffdf6',
+      INK,
+      1.8
+    );
+    const mx = (p0.x + p1.x) * 0.5;
+    const my = (p0.y + p1.y) * 0.5 - wallH * 0.52;
+    ctx.fillStyle = '#d85b4a';
+    ctx.fillRect(mx - 3, my - 10, 6, 20);
+    ctx.fillRect(mx - 10, my - 3, 20, 6);
+  } else if (id === 'warehouse') {
+    const s0 = gridToScreen(0, 3.6, iso);
+    const s1 = gridToScreen(0, 5.1, iso);
+    drawPoly(
+      ctx,
+      [{ x: s0.x, y: s0.y - wallH * 0.72 }, { x: s1.x, y: s1.y - wallH * 0.72 }, { x: s1.x, y: s1.y - wallH * 0.34 }, { x: s0.x, y: s0.y - wallH * 0.34 }],
+      '#fff3d4',
+      '#d9822b',
+      2.2
+    );
+  } else if (id === 'station') {
+    // Illuminated Tokyo Rail Route Map (路線図) on right wall!
+    const m0 = gridToScreen(1.3, 0.04, iso);
+    const m1 = gridToScreen(3.2, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: m0.x, y: m0.y - wallH * 0.74 }, { x: m1.x, y: m1.y - wallH * 0.74 }, { x: m1.x, y: m1.y - wallH * 0.34 }, { x: m0.x, y: m0.y - wallH * 0.34 }],
+      '#fffdf6',
+      INK,
+      2
+    );
+    const my = (m0.y + m1.y) * 0.5 - wallH * 0.54;
+    ctx.strokeStyle = '#58a363';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(m0.x + 8, my);
+    ctx.lineTo(m1.x - 8, my + 8);
+    ctx.stroke();
+    ctx.strokeStyle = '#e57b42';
+    ctx.beginPath();
+    ctx.moveTo(m0.x + 12, my + 10);
+    ctx.lineTo(m1.x - 10, my - 4);
+    ctx.stroke();
+  } else if (id === 'cityhall') {
+    // Digital Queue Number Display Board on right wall
+    const b0 = gridToScreen(1.2, 0.04, iso);
+    const b1 = gridToScreen(2.7, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: b0.x, y: b0.y - wallH * 0.72 }, { x: b1.x, y: b1.y - wallH * 0.72 }, { x: b1.x, y: b1.y - wallH * 0.42 }, { x: b0.x, y: b0.y - wallH * 0.42 }],
+      '#2c3945',
+      INK,
+      2
+    );
+  } else if (id === 'laundry') {
+    // Bright sunlit window on right wall
+    const w0 = gridToScreen(1.6, 0.04, iso);
+    const w1 = gridToScreen(3.5, 0.04, iso);
+    drawPoly(
+      ctx,
+      [{ x: w0.x, y: w0.y - wallH * 0.72 }, { x: w1.x, y: w1.y - wallH * 0.72 }, { x: w1.x, y: w1.y - wallH * 0.34 }, { x: w0.x, y: w0.y - wallH * 0.34 }],
+      isNight ? '#354b6e' : '#d5f0fa',
+      INK,
+      2
+    );
+  }
+}
+
+function addBuildingFurniture(
+  items: Array<{ depth: number; draw: () => void }>,
+  ctx: CanvasRenderingContext2D,
+  iso: IsoOrigin,
+  id: BuildingInteriorId,
+  hoveredId: string | null,
+  nearId: string | null,
+  timeSec: number
+): void {
+  const isHl = (oid: string) => hoveredId === oid || nearId === oid;
+
+  if (id === 'konbini') {
+    items.push({
+      depth: 0.7 + 1.2 + 2.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.2, 1.0, 2.7, 34, '#f8f5ec', '#e5decb', '#cfc6b0', isHl('konbini_shelf') ? 2.8 : 2);
+        drawIsoBox(ctx, { ...iso, originY: iso.originY - 34 }, 0.85, 1.45, 0.65, 0.7, 6, '#e57b42', '#c95c3c', '#a8472a', 1.2);
+        drawIsoBox(ctx, { ...iso, originY: iso.originY - 34 }, 0.85, 2.35, 0.65, 0.7, 6, '#4fa177', '#357855', '#275c41', 1.2);
+        drawIsoBox(ctx, { ...iso, originY: iso.originY - 34 }, 0.85, 3.15, 0.65, 0.55, 6, '#ffcf63', '#e0a938', '#bd8b24', 1.2);
+      },
+    });
+    items.push({
+      depth: 3.1 + 1.4 + 1.3,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.0, 1.5, 2.2, 0.75, 28, '#fff7e6', '#d8b48a', '#ba9266', isHl('konbini_counter') ? 2.8 : 2);
+        drawIsoBox(ctx, { ...iso, originY: iso.originY - 28 }, 3.4, 1.65, 0.55, 0.45, 12, '#69727d', '#4f5761', '#3b424a', 1.4);
+        drawIsoBox(ctx, { ...iso, originY: iso.originY - 28 }, 4.5, 1.62, 0.55, 0.48, 13, '#f5efe6', '#d8cfc4', '#bfb5a8', 1.4);
+      },
+    });
+  } else if (id === 'warehouse') {
+    items.push({
+      depth: 1.0 + 1.5 + 1.9,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.9, 1.5, 2.1, 1.5, 22, '#7c858f', '#606870', '#4c535c', isHl('warehouse_belt') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 22 };
+        drawIsoBox(ctx, topIso, 1.1, 1.8, 0.5, 0.5, 14, '#d8aa72', '#bd8c55', '#a67642', 1.4);
+        drawIsoBox(ctx, topIso, 1.8, 1.9, 0.48, 0.48, 12, '#91c4de', '#6ca4c2', '#5287a3', 1.4);
+        drawIsoBox(ctx, topIso, 2.4, 2.1, 0.45, 0.45, 13, '#cf5946', '#b34332', '#943526', 1.4);
+      },
+    });
+    items.push({
+      depth: 3.8 + 1.5 + 1.0,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.7, 1.65, 1.5, 0.7, 26, '#c79663', '#a67648', '#8c5f35', isHl('warehouse_sato') ? 2.8 : 2);
+      },
+    });
+    items.push({
+      depth: 0.7 + 4.1 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.65, 3.9, 1.1, 1.1, 24, '#d8aa72', '#bd8c55', '#a67642', isHl('warehouse_signs') ? 2.8 : 2);
+        drawIsoBox(ctx, { ...iso, originY: iso.originY - 24 }, 0.85, 4.1, 0.7, 0.7, 14, '#e8c492', '#cc9f68', '#b0834d', 1.5);
+      },
+    });
+  } else if (id === 'cafe') {
+    items.push({
+      depth: 0.8 + 1.7 + 1.5,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.65, 2.2, 0.78, 29, '#c78c56', '#8f5834', '#754424', isHl('cafe_bar') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 29 };
+        drawIsoBox(ctx, topIso, 1.0, 1.8, 0.6, 0.5, 16, '#d96c4e', '#b85035', '#963c24', 1.5);
+        const st = gridToScreen(1.3, 2.05, topIso);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 250, 240, 0.75)';
+        ctx.lineWidth = 2;
+        const ph = (timeSec * 1.4) % 1;
+        ctx.globalAlpha = 1 - ph;
+        ctx.beginPath();
+        ctx.moveTo(st.x, st.y - 18 - ph * 16);
+        ctx.lineTo(st.x + 3, st.y - 25 - ph * 16);
+        ctx.stroke();
+        ctx.restore();
+      },
+    });
+    items.push({
+      depth: 3.7 + 1.1 + 1.4,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.7, 1.1, 1.5, 1.15, 22, '#d8a46c', '#b8824d', '#9c6a3a', isHl('cafe_table') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 22 };
+        drawIsoBox(ctx, topIso, 4.15, 1.45, 0.58, 0.45, 4, '#6b7582', '#525b66', '#404852', 1.4);
+        drawIsoBox(ctx, topIso, 4.85, 1.35, 0.22, 0.22, 9, '#fff7ec', '#d97b54', '#b8613d', 1.3);
+      },
+    });
+    items.push({
+      depth: 0.6 + 3.8 + 1.4,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.6, 3.8, 1.0, 1.4, 34, '#a6764c', '#8c5e38', '#734a28', isHl('cafe_books') ? 2.8 : 2);
+      },
+    });
+  } else if (id === 'clinic') {
+    items.push({
+      depth: 3.2 + 1.5 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.1, 1.55, 2.2, 0.78, 28, '#f9fcf8', '#a8cbb9', '#8ab39e', isHl('clinic_desk') ? 2.8 : 2);
+        drawIsoBox(ctx, { ...iso, originY: iso.originY - 28 }, 3.5, 1.7, 0.55, 0.45, 10, '#fffdf6', '#d85b4a', '#b54535', 1.4);
+      },
+    });
+    items.push({
+      depth: 0.9 + 2.2 + 2.1,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.9, 2.2, 0.95, 2.0, 16, '#8ab8a0', '#c79663', '#a67648', isHl('clinic_bench') ? 2.8 : 2);
+      },
+    });
+    items.push({
+      depth: 0.8 + 4.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 4.6, 0.52, 0.52, 16, '#c8734d', '#b05d3a', '#964a2b', 1.5);
+        const tp = gridToScreen(0.96, 4.86, iso);
+        ctx.fillStyle = '#4f9165';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(tp.x - 6, tp.y - 26, 9, 0, Math.PI * 2);
+        ctx.arc(tp.x + 6, tp.y - 28, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      },
+    });
+  } else if (id === 'station') {
+    // Automated Ticket & IC Card Vending Machines (券売機)
+    items.push({
+      depth: 0.7 + 1.3 + 2.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.3, 0.95, 2.1, 42, '#4f6e80', '#e8eef2', '#cfd9e0', isHl('station_ticket') ? 2.8 : 2);
+        // Glowing blue touchscreen panels
+        [1.65, 2.55].forEach((gy) => {
+          const tp = gridToScreen(1.66, gy, iso);
+          ctx.fillStyle = '#8ad4f5';
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 1.4;
+          ctx.fillRect(tp.x - 6, tp.y - 34, 12, 14);
+          ctx.strokeRect(tp.x - 6, tp.y - 34, 12, 14);
+        });
+      },
+    });
+    // Stationmaster Booth & Automated IC Ticket Gates (改札)
+    items.push({
+      depth: 3.4 + 1.6 + 1.1,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.3, 1.6, 1.9, 0.78, 28, '#e3e8eb', '#5b7c8c', '#446575', isHl('station_ekiin') ? 2.8 : 2);
+      },
+    });
+    items.push({
+      depth: 1.5 + 4.3,
+      draw: () => {
+        // Two sleek metallic IC ticket gates
+        drawIsoBox(ctx, iso, 1.2, 4.1, 0.45, 0.95, 20, '#96a5b0', '#73828c', '#5b6870', 1.6);
+        drawIsoBox(ctx, iso, 2.1, 4.1, 0.45, 0.95, 20, '#96a5b0', '#73828c', '#5b6870', 1.6);
+      },
+    });
+  } else if (id === 'cityhall') {
+    // Civic Registration Counter (住民票 / 保険証)
+    items.push({
+      depth: 3.0 + 1.55 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 2.9, 1.55, 2.4, 0.8, 28, '#fffaf0', '#c7a47b', '#a8845d', isHl('cityhall_counter') ? 2.8 : 2);
+        // Little green desk divider & stamp pad
+        drawIsoBox(ctx, { ...iso, originY: iso.originY - 28 }, 3.4, 1.7, 0.45, 0.45, 10, '#6fa38c', '#558771', '#426e5b', 1.3);
+      },
+    });
+    // Foreign Resident Information Rack
+    items.push({
+      depth: 0.7 + 1.8 + 1.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.8, 0.95, 1.7, 34, '#b8895c', '#996d44', '#7d5632', isHl('cityhall_info') ? 2.8 : 2);
+      },
+    });
+    // Waiting chairs
+    items.push({
+      depth: 1.0 + 4.3 + 1.0,
+      draw: () => {
+        drawIsoBox(ctx, iso, 1.0, 4.2, 1.6, 0.75, 14, '#6d8ca3', '#526f85', '#40596b', 1.5);
+      },
+    });
+  } else if (id === 'laundry') {
+    // Row of 3 Animated Spinning Coin Washer / Dryer Machines!
+    items.push({
+      depth: 0.7 + 1.1 + 2.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.1, 1.05, 2.75, 36, '#7cb7d6', '#f7fbff', '#dcebf2', isHl('laundry_wash') ? 2.8 : 2);
+        // Animated spinning glass drum doors!
+        [1.55, 2.45, 3.35].forEach((gy, idx) => {
+          const dp = gridToScreen(1.76, gy, iso);
+          ctx.fillStyle = '#bfe3f5';
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(dp.x - 4, dp.y - 18, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Spinning laundry swirl inside the drum!
+          const ang = timeSec * 4.5 + idx * 1.6;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(dp.x - 4, dp.y - 18, 5, ang, ang + Math.PI * 0.9);
+          ctx.stroke();
+        });
+      },
+    });
+    // Wooden Folding Table with folded warm towels
+    items.push({
+      depth: 3.4 + 1.9 + 1.3,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.2, 2.0, 1.6, 0.9, 24, '#e0b37e', '#bf8e5a', '#a37443', isHl('laundry_hana') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 24 };
+        drawIsoBox(ctx, topIso, 3.5, 2.2, 0.55, 0.45, 8, '#f5c7d0', '#d9a0ac', '#bf8490', 1.3);
+        drawIsoBox(ctx, topIso, 4.15, 2.25, 0.48, 0.42, 6, '#fff8e8', '#e3d5b8', '#c9ba9b', 1.3);
+      },
+    });
+  }
+}
+
+function drawExitDoor(
+  ctx: CanvasRenderingContext2D,
+  iso: IsoOrigin,
+  wallH: number,
+  id: BuildingInteriorId,
+  highlight: boolean
+): void {
+  const m0 = gridToScreen(4.65, 4.05, iso);
+  const m1 = gridToScreen(5.75, 4.05, iso);
+  const m2 = gridToScreen(5.75, 5.2, iso);
+  const m3 = gridToScreen(4.65, 5.2, iso);
+  drawPoly(ctx, [m0, m1, m2, m3], highlight ? '#f2cf8d' : '#a88464', INK, 1.8);
+
+  const d0 = gridToScreen(5.82, 4.0, iso);
+  const d1 = gridToScreen(5.82, 5.25, iso);
+  const dh = wallH * 0.72;
+  const doorColor =
+    id === 'konbini'
+      ? '#9ed4df'
+      : id === 'cafe'
+        ? '#9e623f'
+        : id === 'clinic'
+          ? '#82b59e'
+          : id === 'station'
+            ? '#5b7c8c'
+            : id === 'cityhall'
+              ? '#788996'
+              : id === 'laundry'
+                ? '#7cb7d6'
+                : '#788591';
+  drawPoly(
+    ctx,
+    [{ x: d0.x, y: d0.y - dh }, { x: d1.x, y: d1.y - dh }, d1, d0],
+    highlight ? '#ffdf91' : doorColor,
+    highlight ? '#ffbe52' : INK,
+    highlight ? 3 : 2.2
+  );
+}
+
+function drawInteriorNpc(
+  ctx: CanvasRenderingContext2D,
+  iso: IsoOrigin,
+  npc: { name: string; gx: number; gy: number; shirtColor: string; apronColor?: string; hairColor: string },
+  timeSec: number
+): void {
+  const pos = gridToScreen(npc.gx, npc.gy, iso);
+  const bob = Math.sin(timeSec * 2.8) * 1.3;
+  ctx.save();
+  ctx.translate(pos.x, pos.y);
+  ctx.fillStyle = 'rgba(74,46,32,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 14, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.translate(0, -bob);
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.fillStyle = npc.shirtColor;
+  ctx.beginPath();
+  ctx.roundRect(-12, -43, 24, 27, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  if (npc.apronColor) {
+    ctx.fillStyle = npc.apronColor;
+    ctx.beginPath();
+    ctx.roundRect(-8, -37, 16, 20, 4);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#f5cfb0';
+  ctx.beginPath();
+  ctx.arc(0, -54, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = npc.hairColor;
+  ctx.beginPath();
+  ctx.arc(0, -58, 14.5, Math.PI * 0.9, Math.PI * 2.1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(-4.2, -53, 1.8, 0, Math.PI * 2);
+  ctx.arc(4.2, -53, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(0, -49, 3, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+
+  ctx.font = '800 11px "Nunito", ui-rounded, system-ui, sans-serif';
+  const tw = ctx.measureText(npc.name).width;
+  const bw = tw + 16;
+  ctx.fillStyle = '#fffdf6';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(-bw / 2, -88, bw, 20, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(npc.name, 0, -78);
+  ctx.restore();
+}
+
+function drawInteriorTooltip(ctx: CanvasRenderingContext2D, iso: IsoOrigin, obj: InteriorObject): void {
+  const pt = gridToScreen(obj.gx + obj.w * 0.5, obj.gy + obj.d * 0.5, iso);
+  const label = `${obj.icon} ${obj.actionLabel}`;
+  ctx.save();
+  ctx.font = '800 13px "Nunito", ui-rounded, system-ui, sans-serif';
+  const tw = ctx.measureText(label).width;
+  const w = tw + 28;
+  const h = 32;
+  const x = pt.x - w / 2;
+  const y = pt.y - 68;
+
+  ctx.fillStyle = '#5a311e';
+  ctx.beginPath();
+  ctx.roundRect(x, y + 3, w, h, 16);
+  ctx.fill();
+
+  ctx.fillStyle = '#fff7e6';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = INK;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, pt.x, y + h / 2);
+  ctx.restore();
+}

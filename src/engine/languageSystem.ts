@@ -26,7 +26,7 @@ export function getLanguageLevel(xp: number): LanguageLevelInfo {
     }
   }
   const prevThreshold = THRESHOLDS[level];
-  const nextThreshold = level < THRESHOLDS.length - 1 ? THRESHOLDS[level + 1] : 300;
+  const nextThreshold = level < THRESHOLDS.length - 1 ? THRESHOLDS[level + 1] : 350;
   const progressPct = Math.min(100, Math.round(((xp - prevThreshold) / Math.max(1, nextThreshold - prevThreshold)) * 100));
 
   return {
