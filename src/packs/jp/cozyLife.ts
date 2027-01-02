@@ -236,3 +236,130 @@ export function computeColorSimilarity(a: [number, number, number], b: [number, 
   const maxDist = 260;
   return Math.max(0, Math.min(100, Math.round((1 - dist / maxDist) * 100)));
 }
+
+// === KATALOG PAKAIAN RAKA (BUTIK PAKAIAN SAKURA · 洋服店) ===
+export interface OutfitItem {
+  id: string;
+  name: string;
+  jpName: string;
+  icon: string;
+  price: number;
+  coatColor: string;
+  sleeveColor: string;
+  shirtColor: string;
+  pantsColor: string;
+  mentalBonus: number;
+  desc: string;
+}
+
+export const OUTFIT_CATALOG: OutfitItem[] = [
+  {
+    id: 'hoodie_sage',
+    name: 'Jaket Hijau Rantau',
+    jpName: 'グリーンジャケット',
+    icon: '🧥',
+    price: 0,
+    coatColor: '#688a68',
+    sleeveColor: '#5c7c5d',
+    shirtColor: '#fff5e4',
+    pantsColor: '#3c4d66',
+    mentalBonus: 0,
+    desc: 'Jaket andalan Raka sejak hari pertama mendarat di Tokyo. Nyaman & penuh kenangan.',
+  },
+  {
+    id: 'cardigan_navy',
+    name: 'Kardigan Navy Tokyo',
+    jpName: 'ネイビーカーディガン',
+    icon: '👔',
+    price: 1800,
+    coatColor: '#375375',
+    sleeveColor: '#2d4461',
+    shirtColor: '#f7f4ec',
+    pantsColor: '#4c4640',
+    mentalBonus: 10,
+    desc: 'Gaya smart-casual ala pekerja kantoran & desainer di Distrik Bisnis Sakura.',
+  },
+  {
+    id: 'coat_camel',
+    name: 'Mantel Musim Semi Krem',
+    jpName: 'キャメルコート',
+    icon: '🧥',
+    price: 2400,
+    coatColor: '#c98e4b',
+    sleeveColor: '#b37a3b',
+    shirtColor: '#fffaf0',
+    pantsColor: '#3c4452',
+    mentalBonus: 14,
+    desc: 'Mantel hangat warna karamel yang keren dipakai jalan sore melintasi jembatan merah.',
+  },
+  {
+    id: 'haori_indigo',
+    name: 'Haori Indigo Matsuri',
+    jpName: '藍色の羽織',
+    icon: '👘',
+    price: 3200,
+    coatColor: '#4a4e8c',
+    sleeveColor: '#3b3e73',
+    shirtColor: '#f5e6cc',
+    pantsColor: '#2f324a',
+    mentalBonus: 18,
+    desc: 'Jaket haori modern warna nila khas Jepang — bikin percaya diri saat festival maupun santai!',
+  },
+  {
+    id: 'hoodie_sakura',
+    name: 'Hoodie Sakura Pastel',
+    jpName: '桜パーカー',
+    icon: '🌸',
+    price: 1600,
+    coatColor: '#d98a9b',
+    sleeveColor: '#c27486',
+    shirtColor: '#fff7f8',
+    pantsColor: '#4c576e',
+    mentalBonus: 10,
+    desc: 'Hoodie katun lembut warna kelopak sakura — hangat & santai buat nongkrong di kafe.',
+  },
+  {
+    id: 'flannel_autumn',
+    name: 'Kemeja Flanel Kotak Hangat',
+    jpName: 'フランネルシャツ',
+    icon: '🧣',
+    price: 1900,
+    coatColor: '#a84c3c',
+    sleeveColor: '#8f3d2f',
+    shirtColor: '#faf0dc',
+    pantsColor: '#3d4f63',
+    mentalBonus: 12,
+    desc: 'Kemeja flanel merah bata klasik gaya Shimokitazawa, cocok buat eksplorasi blok kota.',
+  },
+  {
+    id: 'yukata_summer',
+    name: 'Yukata Musim Panas Bambu',
+    jpName: '竹柄の浴衣',
+    icon: '🎋',
+    price: 2900,
+    coatColor: '#3d7a72',
+    sleeveColor: '#2f635c',
+    shirtColor: '#f2e8c9',
+    pantsColor: '#2c544f',
+    mentalBonus: 16,
+    desc: 'Yukata hijau toska adem khas malam festival kembang api & pemandian Sento.',
+  },
+  {
+    id: 'suit_tokyo',
+    name: 'Setelan Jas Kantoran Tokyo',
+    jpName: 'ビジネススーツ',
+    icon: '💼',
+    price: 3400,
+    coatColor: '#2c3545',
+    sleeveColor: '#222a38',
+    shirtColor: '#ffffff',
+    pantsColor: '#232b38',
+    mentalBonus: 20,
+    desc: 'Jas rapi ala eksekutif Menara Perkantoran Sakura — tampil super profesional!',
+  },
+];
+
+export function getOutfitById(id?: string): OutfitItem {
+  return OUTFIT_CATALOG.find((o) => o.id === id) ?? OUTFIT_CATALOG[0];
+}
+

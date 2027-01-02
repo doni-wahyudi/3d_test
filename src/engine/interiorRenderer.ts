@@ -6,6 +6,7 @@ import {
 } from '../packs/jp/interiors';
 import { getIsoOrigin, gridToScreen, ROOM_SIZE, type IsoOrigin } from './isoMath';
 import { drawProtagonist, type PlayerVisual } from './roomRenderer';
+import { getNpcAvailableBondEvent, getPendingCareerStoryEvent, SIDE_STORY_EVENTS } from '../packs/jp/storyEvents';
 
 const INK = '#4a2e20';
 
@@ -203,6 +204,78 @@ function getInteriorTheme(id: BuildingInteriorId) {
         slabL: '#7ba3b8',
         slabR: '#61889e',
       };
+    case 'office':
+      return {
+        bgTop: '#c4d4e0',
+        bgBottom: '#9fb4c4',
+        floor: '#ebeef2',
+        floorLine: 'rgba(78, 103, 122, 0.22)',
+        wallLeft: '#f7fafc',
+        wallRight: '#e4ecf2',
+        trim: '#4e677a',
+        slabL: '#8095a6',
+        slabR: '#667a8a',
+      };
+    case 'clothing':
+      return {
+        bgTop: '#ebd2d6',
+        bgBottom: '#d6b2b8',
+        floor: '#f5e8dc',
+        floorLine: 'rgba(130, 88, 92, 0.22)',
+        wallLeft: '#fff9fa',
+        wallRight: '#f7eaec',
+        trim: '#c26b7c',
+        slabL: '#b88c94',
+        slabR: '#9c727a',
+      };
+    case 'furniture':
+      return {
+        bgTop: '#d7dcc9',
+        bgBottom: '#b8c2a6',
+        floor: '#d8ba91',
+        floorLine: 'rgba(92, 68, 44, 0.26)',
+        wallLeft: '#faf6ec',
+        wallRight: '#ede6d5',
+        trim: '#4e7868',
+        slabL: '#9e8465',
+        slabR: '#826b50',
+      };
+    case 'supermarket':
+      return {
+        bgTop: '#ebd7b5',
+        bgBottom: '#d4b587',
+        floor: '#f5f0e6',
+        floorLine: 'rgba(140, 108, 72, 0.2)',
+        wallLeft: '#fffaf0',
+        wallRight: '#f5ead6',
+        trim: '#d97a26',
+        slabL: '#bd8f5e',
+        slabR: '#a17648',
+      };
+    case 'electronics':
+      return {
+        bgTop: '#bfd4eb',
+        bgBottom: '#93b4d6',
+        floor: '#edf2f7',
+        floorLine: 'rgba(62, 100, 145, 0.2)',
+        wallLeft: '#f7fbff',
+        wallRight: '#e6f0fa',
+        trim: '#2f65a6',
+        slabL: '#7a9ec4',
+        slabR: '#5f82a8',
+      };
+    case 'bikeshop':
+      return {
+        bgTop: '#c9e0cc',
+        bgBottom: '#a2c4a8',
+        floor: '#e8e4d8',
+        floorLine: 'rgba(72, 112, 86, 0.22)',
+        wallLeft: '#f7fbf5',
+        wallRight: '#e6f0e4',
+        trim: '#397351',
+        slabL: '#7fa88b',
+        slabR: '#658c71',
+      };
   }
 }
 
@@ -359,23 +432,61 @@ export function renderBuildingInterior(
     draw: () => drawExitDoor(ctx, iso, wallH, interiorId, doorHl),
   });
 
+  const hasNpcAlert = (npcName: string): boolean => {
+    const careerEv = getPendingCareerStoryEvent(state);
+    if (interiorId === 'office' && npcName.includes('Dimas')) {
+      return (
+        !state.seenEvents.includes(SIDE_STORY_EVENTS.office_dimas.id) ||
+        Boolean(getNpcAvailableBondEvent(state, 'dimas'))
+      );
+    }
+    if (interiorId === 'clothing' && npcName.includes('Rina')) {
+      return (
+        !state.seenEvents.includes(SIDE_STORY_EVENTS.boutique_rina.id) ||
+        Boolean(getNpcAvailableBondEvent(state, 'rina'))
+      );
+    }
+    if (interiorId === 'supermarket' && npcName.includes('Nenek')) {
+      return !state.seenEvents.includes(SIDE_STORY_EVENTS.supermarket_obaa.id);
+    }
+    if (interiorId === 'sento') {
+      return !state.seenEvents.includes(SIDE_STORY_EVENTS.sento_rain.id);
+    }
+    if (interiorId === 'postoffice') {
+      return !state.seenEvents.includes(SIDE_STORY_EVENTS.postoffice_letter.id);
+    }
+    if (interiorId === 'bookstore') {
+      return !state.seenEvents.includes(SIDE_STORY_EVENTS.bookstore_manga.id);
+    }
+    if (interiorId === 'station') {
+      return !state.seenEvents.includes(SIDE_STORY_EVENTS.station_tourist.id);
+    }
+    if (interiorId === 'warehouse' && npcName.includes('Sato')) {
+      return Boolean(getNpcAvailableBondEvent(state, 'mentor')) || Boolean(careerEv && careerEv.pathFilter === 'pekerja');
+    }
+    if (interiorId === 'cafe' && npcName.includes('Tanaka')) {
+      return Boolean(getNpcAvailableBondEvent(state, 'mentor')) || Boolean(careerEv && careerEv.pathFilter === 'freelance');
+    }
+    return false;
+  };
+
   items.push({
     depth: def.npc.gx + def.npc.gy + 0.35,
-    draw: () => drawInteriorNpc(ctx, iso, def.npc, timeSec),
+    draw: () => drawInteriorNpc(ctx, iso, def.npc, timeSec, hasNpcAlert(def.npc.name)),
   });
 
   if (def.extraNpcs) {
     def.extraNpcs.forEach((en, idx) => {
       items.push({
         depth: en.gx + en.gy + 0.35,
-        draw: () => drawInteriorNpc(ctx, iso, en, timeSec + idx * 1.1 + 0.6),
+        draw: () => drawInteriorNpc(ctx, iso, en, timeSec + idx * 1.1 + 0.6, hasNpcAlert(en.name)),
       });
     });
   }
 
   items.push({
     depth: player.gx + player.gy + 0.45,
-    draw: () => drawProtagonist(ctx, iso, player, timeSec),
+    draw: () => drawProtagonist(ctx, iso, player, timeSec, state.equippedOutfit),
   });
 
   items.sort((a, b) => a.depth - b.depth);
@@ -902,6 +1013,170 @@ function addBuildingFurniture(
         drawIsoBox(ctx, iso, 3.4, 1.55, 1.7, 0.78, 28, '#e8d0aa', '#b88c5c', '#9c7347', isHl('sento_bandai') ? 2.8 : 2);
       },
     });
+  } else if (id === 'office') {
+    // Modern marble-and-steel reception desk
+    items.push({
+      depth: 3.0 + 1.55 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.0, 1.55, 2.1, 0.82, 28, '#f5f8fa', '#4e677a', '#3b5061', isHl('office_reception') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 28 };
+        drawIsoBox(ctx, topIso, 3.3, 1.7, 0.55, 0.36, 9, '#d0e6f2', '#445a6b', '#334554', 1.3);
+      },
+    });
+    // Lobby coffee lounge & modern sofa
+    items.push({
+      depth: 0.7 + 1.3 + 2.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.3, 1.1, 1.25, 24, '#6d8aa1', '#546f85', '#42596b', isHl('office_lounge') ? 2.8 : 2);
+        drawIsoBox(ctx, iso, 0.75, 2.75, 0.95, 0.75, 32, '#e3eaef', '#c4d0d9', '#9fb0bd', isHl('office_lounge') ? 2.8 : 2);
+      },
+    });
+    // 5-floor glass directory & business etiquette stand
+    items.push({
+      depth: 0.7 + 3.9 + 1.1,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.75, 3.95, 0.95, 0.9, 34, '#c2dce8', '#4e677a', '#3b5061', isHl('office_board') ? 2.8 : 2);
+      },
+    });
+  } else if (id === 'clothing') {
+    // Colorful garment display rack (navy, camel, indigo, cream outfits!)
+    items.push({
+      depth: 0.7 + 1.2 + 2.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.75, 1.2, 1.0, 2.7, 14, '#e8d0c0', '#c9a690', '#ad8a74', isHl('clothing_rack') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 14 };
+        ['#375375', '#c98e4b', '#4a4e8c', '#c97b8c'].forEach((col, i) => {
+          drawIsoBox(ctx, topIso, 0.92, 1.38 + i * 0.62, 0.64, 0.45, 24, col, col, '#4a2e20', 1.4);
+        });
+      },
+    });
+    // Boutique cashier counter
+    items.push({
+      depth: 3.1 + 1.55 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.1, 1.55, 2.0, 0.8, 28, '#fff7f8', '#c26b7c', '#9e5060', isHl('clothing_counter') ? 2.8 : 2);
+      },
+    });
+    // Full-length fitting mirror stand
+    items.push({
+      depth: 0.7 + 4.1 + 1.0,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.75, 4.1, 0.75, 0.85, 40, '#e0f2fa', '#c99762', '#a87848', isHl('clothing_mirror') ? 2.8 : 2);
+      },
+    });
+  } else if (id === 'furniture') {
+    // Cozy showroom sofa & oak coffee table display
+    items.push({
+      depth: 0.7 + 1.2 + 2.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.2, 1.25, 2.3, 22, '#6f9c88', '#527d6b', '#416656', isHl('furniture_showroom') ? 2.8 : 2);
+        drawIsoBox(ctx, iso, 2.15, 1.85, 0.85, 1.15, 14, '#d9aa73', '#b3824d', '#94683b', isHl('furniture_showroom') ? 2.8 : 2);
+      },
+    });
+    // Showroom cashier & design desk
+    items.push({
+      depth: 3.2 + 1.55 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.2, 1.55, 1.9, 0.8, 28, '#f5ebd8', '#4e7868', '#3c6153', isHl('furniture_counter') ? 2.8 : 2);
+      },
+    });
+    // Wooden lamp & woven rug display corner
+    items.push({
+      depth: 0.7 + 4.0 + 1.1,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.75, 4.0, 1.05, 0.95, 28, '#f7e5cf', '#c99762', '#a87848', isHl('furniture_lamp') ? 2.8 : 2);
+      },
+    });
+  } else if (id === 'supermarket') {
+    // Fresh produce & grocery aisle shelves
+    items.push({
+      depth: 0.7 + 1.1 + 2.9,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.7, 1.1, 1.15, 2.8, 22, '#f5e1bd', '#d97a26', '#b56118', isHl('super_aisle') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 22 };
+        ['#e85a4a', '#74b557', '#f0c04a', '#5da3c9'].forEach((col, i) => {
+          drawIsoBox(ctx, topIso, 0.85, 1.25 + i * 0.65, 0.75, 0.48, 8, col, col, '#4a2e20', 1.2);
+        });
+      },
+    });
+    // Supermarket cashier lane
+    items.push({
+      depth: 3.1 + 1.55 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.1, 1.55, 2.0, 0.82, 28, '#fffaf0', '#d97a26', '#b56118', isHl('super_counter') ? 2.8 : 2);
+      },
+    });
+    // 100-Yen bargain bin (百均コーナー)
+    items.push({
+      depth: 0.7 + 4.0 + 1.1,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.75, 4.05, 1.1, 0.95, 20, '#ffdf85', '#e5923c', '#bf7324', isHl('super_hyakkin') ? 2.8 : 2);
+      },
+    });
+  } else if (id === 'electronics') {
+    // Glowing gadget & home appliance showcase
+    items.push({
+      depth: 0.7 + 1.1 + 2.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.72, 1.15, 1.15, 2.75, 22, '#e3eef7', '#2f65a6', '#214a7d', isHl('elec_showcase') ? 2.8 : 2);
+        const topIso = { ...iso, originY: iso.originY - 22 };
+        drawIsoBox(ctx, topIso, 0.9, 1.35, 0.72, 0.62, 13, '#fffdf8', '#d6dde6', '#b8c4d1', 1.3); // Rice cooker
+        drawIsoBox(ctx, topIso, 0.9, 2.2, 0.72, 0.62, 10, '#3a495c', '#293545', '#1d2633', 1.3); // Headphones/camera
+        drawIsoBox(ctx, topIso, 0.9, 3.05, 0.72, 0.62, 15, '#f2e8dc', '#e07a42', '#bd5d2a', 1.3); // Mini heater
+      },
+    });
+    // Electronics service & warranty counter
+    items.push({
+      depth: 3.1 + 1.55 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.1, 1.55, 2.0, 0.82, 28, '#f0f7ff', '#2f65a6', '#214a7d', isHl('elec_counter') ? 2.8 : 2);
+      },
+    });
+    // Demo headphones & camera table
+    items.push({
+      depth: 0.7 + 4.0 + 1.1,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.75, 4.05, 1.05, 0.95, 24, '#b8e2f5', '#2f65a6', '#1f497a', isHl('elec_demo') ? 2.8 : 2);
+      },
+    });
+  } else if (id === 'bikeshop') {
+    // Mamachari bicycle & outdoor sports display stand
+    items.push({
+      depth: 0.7 + 1.1 + 2.8,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.72, 1.15, 1.2, 2.65, 14, '#d9e8d5', '#468a62', '#326949', isHl('bike_rack') ? 2.8 : 2);
+        // Cute display bike frame & wheels on top of platform
+        const p1 = gridToScreen(1.3, 1.85, { ...iso, originY: iso.originY - 14 });
+        const p2 = gridToScreen(1.3, 3.15, { ...iso, originY: iso.originY - 14 });
+        ctx.save();
+        ctx.strokeStyle = '#d95b42';
+        ctx.lineWidth = 2.6;
+        [p1, p2].forEach((bp) => {
+          ctx.beginPath();
+          ctx.arc(bp.x - 10, bp.y - 8, 7, 0, Math.PI * 2);
+          ctx.arc(bp.x + 10, bp.y - 8, 7, 0, Math.PI * 2);
+          ctx.moveTo(bp.x - 10, bp.y - 8);
+          ctx.lineTo(bp.x, bp.y - 19);
+          ctx.lineTo(bp.x + 10, bp.y - 8);
+          ctx.stroke();
+        });
+        ctx.restore();
+      },
+    });
+    // Bike repair & cashier counter
+    items.push({
+      depth: 3.1 + 1.55 + 1.2,
+      draw: () => {
+        drawIsoBox(ctx, iso, 3.1, 1.55, 2.0, 0.82, 28, '#f4f7f0', '#397351', '#28543a', isHl('bike_counter') ? 2.8 : 2);
+      },
+    });
+    // Umbrella & running shoes rack
+    items.push({
+      depth: 0.7 + 4.0 + 1.1,
+      draw: () => {
+        drawIsoBox(ctx, iso, 0.75, 4.05, 1.05, 0.95, 24, '#e6f3fa', '#589974', '#3f7356', isHl('bike_gear') ? 2.8 : 2);
+      },
+    });
   }
 }
 
@@ -944,7 +1219,17 @@ function drawExitDoor(
                         ? '#d98a3c'
                         : id === 'sento'
                           ? '#4c7b96'
-                          : '#788591';
+                          : id === 'supermarket'
+                            ? '#d97a26'
+                            : id === 'electronics'
+                              ? '#2f65a6'
+                              : id === 'bikeshop'
+                                ? '#397351'
+                                : id === 'clothing'
+                                  ? '#c26b7c'
+                                  : id === 'furniture'
+                                    ? '#4e7868'
+                                    : '#788591';
   drawPoly(
     ctx,
     [{ x: d0.x, y: d0.y - dh }, { x: d1.x, y: d1.y - dh }, d1, d0],
@@ -967,7 +1252,8 @@ function drawInteriorNpc(
     capColor?: string;
     hasGlasses?: boolean;
   },
-  timeSec: number
+  timeSec: number,
+  hasAlert = false
 ): void {
   const pos = gridToScreen(npc.gx, npc.gy, iso);
   const bob = Math.sin(timeSec * 2.8) * 1.3;
@@ -1054,6 +1340,21 @@ function drawInteriorNpc(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(npc.name, 0, -78);
+
+  if (hasAlert) {
+    const bounce = Math.abs(Math.sin(timeSec * 4.2)) * 5;
+    const ay = -104 - bounce;
+    ctx.fillStyle = '#ffbe3b';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, ay, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#7a1f10';
+    ctx.font = '900 14px "Nunito", ui-rounded, system-ui, sans-serif';
+    ctx.fillText('!', 0, ay + 0.5);
+  }
   ctx.restore();
 }
 

@@ -8,25 +8,27 @@
 
 | Elemen | Spesifikasi |
 | :--- | :--- |
-| **Judul** | **Merantau: Hari Pertama di Jepang** *(v0.7)* |
+| **Judul** | **Merantau: Hari Pertama di Jepang** *(v0.13)* |
 | **Genre** | Isometric 2.5D Cozy Life, Career & Language-Barrier Simulator |
 | **Target Pemain** | Pemain kasual & penggemar game *cozy life-sim* (usia 15–35 tahun), khususnya yang tertarik budaya Jepang, pengalaman merantau, atau belajar kosakata Jepang ringan secara kontekstual |
 | **Platform** | Web (Browser Desktop & Mobile — responsif untuk kontrol sentuh dan keyboard `WASD + E`) |
-| **Durasi Bab 1** | 14 Hari permainan (±30–50 menit per *playthrough*, dengan replayability tinggi lewat 2 jalur karier & 5 ending) |
-| **Nuansa (*Tone*)** | **Cozy tapi Realistis** — visual hangat seperti buku cerita, tetapi menyentuh perjuangan nyata: canggung di kasir, berburu stiker diskon malam (`割引`), bingung baca tombol AC, *homesick* saat hujan, dan bangganya saat naik jenjang karier |
+| **Durasi Bab 1** | 14 Hari permainan (±30–50 menit per *playthrough*, dengan replayability tinggi lewat **2 jalur karier × 3 Impian Rantau & 6 ending**) |
+| **Nuansa (*Tone*)** | **Cozy tapi Realistis** — visual hangat seperti buku cerita, tetapi menyentuh perjuangan nyata: canggung di kasir, berburu stiker diskon malam (`割引`), bingung baca tombol AC, *culture shock* & obrolan sesama perantau Indonesia, *homesick* saat hujan, dan bangganya saat impian rantau terwujud |
 
 ---
 
-## 2. Empat Pilar Desain (*Design Pillars*)
+## 2. Lima Pilar Desain (*Design Pillars*)
 
 1. **Hambatan Bahasa sebagai Gameplay Inti (*Living Through the Language Barrier*)**
-   Ketidakpahaman bahasa Jepang dialami langsung oleh pemain di dunia nyata game. Setiap kosakata baru yang dipelajari—baik lewat pengalaman langsung, Translate HP, maupun **Minigame Flashcard (`日本語練習`)**—langsung membuka pemahaman teks di seluruh kota.
+   Ketidakpahaman bahasa Jepang dialami langsung oleh pemain di dunia nyata game. Setiap kosakata baru yang dipelajari (kini **70 kosakata Jepang nyata**) — lewat interaksi langsung, Translate HP, **Flashcard**, maupun buku — langsung membuka pemahaman teks di seluruh kota.
 2. **Visual & Audio Hangat, Perjuangan Nyata (*Warm Vibes, Real Struggles*)**
-   Palet warna krem/kayu/terakota, ilustrasi *hand-drawn*, dan **Cozy Lo-Fi BGM** menciptakan rasa tenang, sementara tagihan sewa mingguan (`家賃`), energi, *homesick*, asuransi kesehatan, dan pilihan antara masak sendiri (`自炊`) vs. makan instan menjaga realisme hidup merantau.
-3. **Dua Jalan Merantau dengan Progresi Karier Nyata (*Pekerja vs. Freelance*)**
-   Pemain membangun reputasi dari nol hingga level senior (**Jenjang Karier 3 Tingkat + Bonus Streak**), baik sebagai **Pekerja Shift Gudang** maupun **Freelancer Kreatif**.
+   Palet warna krem/kayu/terakota, ilustrasi *hand-drawn*, dan **Cozy Lo-Fi BGM** menciptakan rasa tenang, sementara tagihan sewa mingguan (`家賃`), energi, *homesick*, asuransi kesehatan, dan pilihan antara masak sendiri (`自炊`) vs. makan di luar menjaga realisme hidup merantau.
+3. **Dua Jalan Karier × Tiga Impian Rantau (*Career & Personal Life Goal*)**
+   Pemain tidak hanya memilih pekerjaan (**Pekerja Shift Gudang** vs. **Freelancer Kreatif**), tetapi juga memilih **Impian Rantau Raka** (*Banggakan Keluarga*, *Warga Fasih Sakura*, atau *Hunian & Karier Mandiri*) yang memberi bonus pasif, target pribadi, dan epilog khusus.
 4. **Adaptasi Strategis Waktu & Lingkungan (*Smart Daily Rhythm*)**
-   Setiap blok waktu memiliki taktik tersendiri—termasuk ritual ikonik perantau di Jepang: **berburu stiker diskon kuning malam (`割引 -30%`)** di *Konbini* pada blok waktu Malam!
+   Setiap blok waktu memiliki taktik tersendiri — mulai dari **berburu stiker diskon kuning malam (`割引 -30%`)**, membeli **Sepeda Mamachari** (+45% kecepatan jalan), hingga melengkapi Kamar 1K dengan **10 furnitur & 4 perangkat elektronik** fungsional.
+5. **Komunitas Lintas Budaya (*Found Family & Fellow Expats*)**
+   Perjalanan merantau tidak dijalani sendirian — Raka menjalin ikatan dengan **6 tokoh berelasi penuh** (*Kenji*, *Senpai Sato / Ibu Tanaka*, *Ibu di Indonesia*, *Obaachan Hana*, *Rina* sang desainer lokal, dan *Mas Dimas* senior perantau Indonesia).
 
 ---
 
@@ -35,29 +37,29 @@
 ```mermaid
 flowchart TD
     subgraph Micro["1. Loop Harian (4 Blok Waktu: Pagi - Malam)"]
-        A["Bangun di Kamar 1K & Event Pagi (Hari 2-14)"] --> B["Cek 5 Stat HUD, Jenjang Karier & Jurnal Misi"]
-        B --> C["Keluar Pintu ke Kota Tokyo (20x15)"]
-        C --> D1["Bekerja: Gudang Sato / Kafe Kissa (+Jenjang & Streak)"]
-        C --> D2["Kebutuhan: Konbini (Diskon Malam 割引) / Laundry / Klinik"]
-        C --> D3["Adaptasi: Balai Kota / Stasiun / Taman & 4 NPC"]
-        D1 --> E["Dapat Yen, XP Bahasa, Relasi & Catatan Buku Harian"]
+        A["Bangun di Kamar 1K & Event Pagi (Hari 2-14)"] --> B["Cek 5 Stat HUD, Impian Rantau & Notepad Hari Ini"]
+        B --> C["Keluar Pintu ke Kota Kotak 46x33 (19 Interior)"]
+        C --> D1["Bekerja: Gudang Sato / Kafe Kissa / Baito Ramen"]
+        C --> D2["Belanja & Upgrade: Konbini, Supermarket, Butik, Furnitur, Elektronik, Sepeda"]
+        C --> D3["Cerita & Relasi: Balai Kota, Taman, Menara Kantor (Mas Dimas), Butik (Rina)"]
+        D1 --> E["Dapat Yen, XP Bahasa, Relasi, Stempel Prestasi & Catatan Jurnal"]
         D2 --> E
         D3 --> E
-        E --> F["Pulang Kamar: Masak 自炊, Latihan Flashcard, Telepon Ibu, Tidur"]
+        E --> F["Pulang Kamar: Masak 自炊, Flashcard, Chat Ponsel, Telepon Ibu, Tidur"]
     end
 
     subgraph Meso["2. Loop Mingguan (Setiap 7 Hari)"]
         F --> G{"Jatuh Tempo Sewa (Hari 7 & 14)?"}
         G -- "Belum" --> A
         G -- "Ya" --> H["Potong Sewa Kamar 家賃 (¥18.000)"]
-        H --> I["Kirim Uang ke Ibu (仕送り) & Beli Dekorasi Kamar"]
+        H --> I["Kirim Uang ke Ibu (仕送り) & Upgrade Kamar / Outfit / Sepeda"]
     end
 
     subgraph Macro["3. Loop Progresi Bab 1 (Hari 1 - 15)"]
-        I --> J["Naik Level Bahasa (Lv.0-3), Rank Karier (1-3) & Relasi"]
+        I --> J["Naik Level Bahasa (Lv.0-3), Rank Karier (1-3), 8 Stempel & Impian Rantau"]
         J --> K{"Mencapai Hari 15 / Kondisi Burnout?"}
         K -- "Belum" --> A
-        K -- "Ya" --> L["Evaluasi 5 Ending Bercabang & Arsip Buku Harian"]
+        K -- "Ya" --> L["Evaluasi 6 Ending Bercabang & Arsip Buku Harian"]
     end
 ```
 
@@ -66,15 +68,35 @@ flowchart TD
 | Blok Waktu | Jam Tampilan | Suasana Visual | Aktivitas & Strategi Ideal |
 | :--- | :---: | :--- | :--- |
 | **🌅 Pagi** | `08.00` | Cahaya keemasan, berkas sinar matahari masuk jendela | Event cerita harian, sarapan / masak `自炊`, berangkat shift gudang atau ke Balai Kota |
-| **☀️ Siang** | `13.00` | Langit cerah terang, suasana kota ramai | Proyek freelance di Kafe Kissa, ke Stasiun Sakura, belanja bahan segar |
-| **🌇 Sore** | `17.30` | Langit jingga senja, lampu jalan & jendela mulai menyala | Jalan santai di Taman Sakura bersama Kenji/Aoi-san, cuci baju di Coin Laundry |
+| **☀️ Siang** | `13.00` | Langit cerah terang, suasana kota ramai | Proyek freelance di Kafe Kissa, temui Mas Dimas di Menara Kantor, belanja Supermarket/Butik |
+| **🌇 Sore** | `17.30` | Langit jingga senja, lampu jalan & jendela mulai menyala | Jalan santai di Taman Sakura (5 *encounter* warga), cuci baju di Coin Laundry, Baito Ramen |
 | **🌙 Malam** | `21.00` | Langit biru tua berbintang, lampu jalan berpendar hangat | **Berburu Diskon Malam `割引 -30%` di Konbini**, latihan Flashcard bahasa, telepon Ibu, tidur |
 
 ---
 
-## 4. Sistem Baru v0.7 (*Adaptasi & Progresi Hidup*)
+## 4. Sistem Inti & Ekspansi Konsep (v0.7 – v0.13)
 
-### 4.1 Sistem Jenjang Karier 3 Tingkat & Bonus Streak
+### 4.1 Sistem Impian Rantau Raka (*Life Goal* — Baru v0.13!)
+Bersamaan dengan pemilihan Jalur Karier di Hari 1, pemain memilih **Impian Utama Merantau** yang membentuk gaya bermain & membuka **Ending Spesial Impian Terwujud**:
+
+| Impian Rantau | Target Pencapaian Bab 1 | Bonus Pasif Harian |
+| :--- | :--- | :--- |
+| **💌 Banggakan Keluarga (`keluarga`)** | Kirim `仕送り` ke Ibu minimal **`¥6.000`** & Bond Ibu **`≥ 80`** | `+4 Mental` ekstra setiap menelepon atau mengirim uang ke Ibu |
+| **🗣️ Warga Fasih Sakura (`bahasa`)** | Kuasai minimal **`35` kosakata**, Domisili Balai Kota aktif, & akrab dengan Kenji/Hana/Rina (`≥ 45`) | `+3 XP Bahasa` ekstra setiap belajar mandiri, flashcard, atau event cerita |
+| **🏠 Hunian & Karier Mandiri (`mandiri`)** | Pasang minimal **`4` furnitur/elektronik** di Kamar 1K, capai **Rank 3 Karier**, & saldo akhir **`≥ ¥22.000`** | `+¥250` bonus ekstra setiap menyelesaikan pekerjaan atau baito |
+
+### 4.2 Sistem 8 Stempel Pencapaian Perantau (*Milestones* — Baru v0.13!)
+Dapat dipantau langsung lewat tab **`🏆 Prestasi`** di dalam **Buku Harian (`📔 Jurnal`)**:
+1. **🏠 Lolos Sewa Pertama (`家賃突破`)** — Membayar tagihan sewa minggu pertama tepat waktu.
+2. **🏛️ Resmi Warga Sakura (`さくら区民`)** — Mendaftar Domisili (`住民票`) & Asuransi (`保険証`) di Balai Kota.
+3. **📖 Penakluk 25 Kosakata (`日本語マスター`)** — Menguasai minimal 25 dari 70 kosakata Jepang.
+4. **🍳 Koki Anak Rantau (`自炊デビュー`)** — Memasak resep mandiri (`自炊`) di dapur Kamar 1K.
+5. **🛋️ Kamar 1K Rasa Rumah (`マイホーム感`)** — Memasang minimal 3 furnitur/elektronik di kamar.
+6. **🚲 Gaya Anak Tokyo (`東京スタイル`)** — Mengoleksi outfit baru di Butik atau Sepeda Mamachari.
+7. **🤝 Sahabat Lingkungan Sakura (`地域の友達`)** — Akrab dengan Kenji, Obaachan Hana, Rina, atau Mas Dimas (`≥ 45`).
+8. **🐾 Sahabat 4 Kucing Sakura (`ねこアルバム`)** — Menemui dan mengelus seluruh 4 kucing Sakura.
+
+### 4.3 Sistem Jenjang Karier 3 Tingkat & Bonus Streak
 Bekerja secara konsisten tidak lagi statis—reputasi Raka bertumbuh nyata di lingkungan kerja:
 
 | Tingkat | Syarat Total Kerja | Gelar Jalur Pekerja | Gelar Jalur Freelance | Bonus Bayaran / Hari |
@@ -85,17 +107,10 @@ Bekerja secara konsisten tidak lagi statis—reputasi Raka bertumbuh nyata di li
 
 - **Bonus Streak Konsistensi:** Jika bekerja berturut-turut (`workStreak ≥ 2`), pemain memperoleh tambahan **`+¥250 × min(streak, 4)`** (maksimal `+¥1.000`) dan `+2` ekstra Bond Mentor sebagai apresiasi kedisiplinan kerja Jepang.
 
-### 4.2 Sistem Diskon Stiker Kuning Malam *Konbini* (`割引 -30%`)
-- Saat pemain mengunjungi **Konbini 24H** pada blok waktu **🌙 Malam (`21.00`)**, sistem otomatis menempelkan **Stiker Diskon Kuning (`割引 -30%`)** pada produk makanan siap saji & bahan segar (`おにぎり`, `お弁当`, `野菜セット`, `卵`).
-- Selain menghemat Yen secara signifikan di tanggal tua, interaksi ini otomatis mengenalkan kosakata **`割引 / 半額` (*Waribiki / Hangaku*)** yang sangat berguna di Jepang nyata.
-
-### 4.3 Sistem Masak Mandiri Nusantara–Jepang (`自炊 / Jisui`)
-Di **Dapur Mini Kamar 1K**, selain memakan item satuan, pemain kini bisa meracik **Masakan Rantau Hangat (`自炊`)** dari kombinasi bahan belanja:
-- **🍳 Nasi Telur Kecap & Sayur Rantau (`自炊`)**: Menggunakan `1× 野菜セット (Sayur)` + `1× 卵 (Telur)` → **`+60 Kenyang`, `+14 Kesehatan`, `+12 Mental`**, dan membuka kosakata `自炊` + `卵`!
-- **🍲 Sup Sayur Hangat (`野菜スープ`)**: Menggunakan `1× 野菜セット` → `+45 Kenyang, +10 Kesehatan, +4 Mental`.
-
-### 4.4 Sistem Buku Harian Perjalanan (`日記 / Nikki`)
-Setiap peristiwa penting—mulai dari hari pertama tiba, memilih jalur karier, keputusan di event cerita harian, mendaftar di Balai Kota, naik Rank Karier, hingga mengirim uang pertama ke Ibu—otomatis tercatat kronologis dalam **Buku Harian Raka** (dapat dibuka dari HUD maupun Papan Catatan).
+### 4.4 Sistem Diskon Malam (`割引 -30%`), Masak Mandiri (`自炊`) & Buku Harian (`日記`)
+- **Diskon Stiker Kuning Malam (`割引 -30%`):** Saat mengunjungi **Konbini 24H** pada blok **🌙 Malam (`21.00`)**, makanan siap saji & bahan segar otomatis diskon 30%.
+- **Masak Mandiri (`自炊`):** Kombinasikan sayur & telur di Dapur Mini (plus bonus **Rice Cooker Jepang** dari Toko Elektronik!) untuk pemulihan Kenyang, Sehat, & Mental tertinggi.
+- **Buku Harian (`日記`), Album Kucing (`ねこアルバム`) & Tab Prestasi (`🏆`):** Seluruh momen cerita, pertemuan 6 NPC, 4 kucing, dan 8 stempel prestasi terekam rapi di Jurnal.
 
 ---
 

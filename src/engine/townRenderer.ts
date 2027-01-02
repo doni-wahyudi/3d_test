@@ -76,10 +76,10 @@ function getTownPalette(block: TimeBlock, isRaining: boolean) {
 
 export function getTownIsoOrigin(canvasW: number, canvasH: number, camGx: number, camGy: number): IsoOrigin {
   const minDim = Math.min(canvasW, canvasH);
-  const tileW = Math.max(60, Math.min(86, minDim / 7.5));
+  const tileW = Math.max(52, Math.min(72, minDim / 9.2));
   const tileH = tileW * 0.5;
   const originX = canvasW * 0.5 - (camGx - camGy) * (tileW * 0.5);
-  const originY = canvasH * 0.52 - (camGx + camGy) * (tileH * 0.5);
+  const originY = canvasH * 0.54 - (camGx + camGy) * (tileH * 0.5);
   return { originX, originY, tileW, tileH };
 }
 
@@ -131,6 +131,103 @@ function drawIsoBox(
   drawPoly(ctx, [t0, t1, t2, t3], topColor, INK, lineWidth);
 }
 
+/**
+ * Draws crisp multi-story isometric window rows and horizontal floor divider bands
+ * on both visible faces (front SW face gy+d, and right SE face gx+w) of a building.
+ */
+function drawMultiStoryFacade(
+  ctx: CanvasRenderingContext2D,
+  iso: IsoOrigin,
+  gx: number,
+  gy: number,
+  w: number,
+  d: number,
+  totalH: number,
+  floors: number,
+  startFloor: number, // 0 = include ground floor, 1 = start from 2nd floor
+  frontCols: number,
+  sideCols: number,
+  windowFill: string,
+  bandColor: string,
+  altWindowFill?: string
+): void {
+  const floorH = totalH / floors;
+  const p2 = gridToScreen(gx + w, gy + d, iso);
+  const p3 = gridToScreen(gx, gy + d, iso);
+  const p1 = gridToScreen(gx + w, gy, iso);
+
+  // Horizontal floor divider lines across both faces
+  ctx.save();
+  ctx.strokeStyle = bandColor;
+  ctx.lineWidth = 1.6;
+  for (let f = 1; f < floors; f++) {
+    const yOff = f * floorH;
+    ctx.beginPath();
+    ctx.moveTo(p3.x, p3.y - yOff);
+    ctx.lineTo(p2.x, p2.y - yOff);
+    ctx.lineTo(p1.x, p1.y - yOff);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Front face windows (along x from gx to gx+w at y = gy+d)
+  const frontPad = 0.24;
+  const frontSpan = Math.max(0.4, w - frontPad * 2);
+  const fCell = frontSpan / frontCols;
+  const fWinW = fCell * 0.66;
+
+  // Side face windows (along y from gy to gy+d at x = gx+w)
+  const sidePad = 0.24;
+  const sideSpan = Math.max(0.4, d - sidePad * 2);
+  const sCell = sideSpan / sideCols;
+  const sWinW = sCell * 0.64;
+
+  for (let f = startFloor; f < floors; f++) {
+    const yBot = f * floorH + floorH * 0.24;
+    const yTop = f * floorH + floorH * 0.80;
+
+    for (let c = 0; c < frontCols; c++) {
+      const wx0 = gx + frontPad + c * fCell + (fCell - fWinW) * 0.5;
+      const wx1 = wx0 + fWinW;
+      const a = gridToScreen(wx0, gy + d + 0.01, iso);
+      const b = gridToScreen(wx1, gy + d + 0.01, iso);
+      const fill = altWindowFill && (f + c) % 3 === 1 ? altWindowFill : windowFill;
+      drawPoly(
+        ctx,
+        [
+          { x: a.x, y: a.y - yTop },
+          { x: b.x, y: b.y - yTop },
+          { x: b.x, y: b.y - yBot },
+          { x: a.x, y: a.y - yBot },
+        ],
+        fill,
+        INK,
+        1.15
+      );
+    }
+
+    for (let c = 0; c < sideCols; c++) {
+      const wy0 = gy + sidePad + c * sCell + (sCell - sWinW) * 0.5;
+      const wy1 = wy0 + sWinW;
+      const a = gridToScreen(gx + w + 0.01, wy0, iso);
+      const b = gridToScreen(gx + w + 0.01, wy1, iso);
+      const fill = altWindowFill && (f + c) % 2 === 0 ? altWindowFill : windowFill;
+      drawPoly(
+        ctx,
+        [
+          { x: a.x, y: a.y - yTop },
+          { x: b.x, y: b.y - yTop },
+          { x: b.x, y: b.y - yBot },
+          { x: a.x, y: a.y - yBot },
+        ],
+        fill,
+        INK,
+        1.15
+      );
+    }
+  }
+}
+
 function drawTileQuad(
   ctx: CanvasRenderingContext2D,
   iso: IsoOrigin,
@@ -173,7 +270,7 @@ export function renderTownScene(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Expanded 26x18 Town Base Slab
+  // 2. Spacious 46x33 City-Block Town Base Slab
   const b0 = gridToScreen(0, 0, iso);
   const b1 = gridToScreen(TOWN_W, 0, iso);
   const b2 = gridToScreen(TOWN_W, TOWN_H, iso);
@@ -184,31 +281,31 @@ export function renderTownScene(
   drawPoly(ctx, [b1, b2, { x: b2.x, y: b2.y + slabH }, { x: b1.x, y: b1.y + slabH }], '#755c47', INK, 2.2);
   drawPoly(ctx, [b0, b1, b2, b3], pal.sidewalk, INK, 2.2);
 
-  // Lush Green Lawns, Park & Gravel Railbed
-  drawTileQuad(ctx, iso, 0, 0, TOWN_W, 1.5, '#b8b0a3'); // Railway gravel ballast along north edge
-  drawTileQuad(ctx, iso, 0, TOWN_H - 1.5, TOWN_W, 1.5, pal.grass);
-  drawTileQuad(ctx, iso, 0, 1.5, 1.5, 4.4, pal.grass);
-  drawTileQuad(ctx, iso, 0, 10.0, 1.5, 6.5, pal.grass);
-  drawTileQuad(ctx, iso, 12.9, 1.5, 1.0, 4.4, pal.grass);
-  drawTileQuad(ctx, iso, 15.0, 1.5, 4.1, 4.3, pal.grass); // Civic plaza lawn
-  drawTileQuad(ctx, iso, 15.0, 9.9, 4.1, 6.6, pal.grass); // Expanded Sakura Park & shrine grove lawn
-  drawTileQuad(ctx, iso, 24.7, 1.5, 1.3, 4.4, pal.grass);
-  drawTileQuad(ctx, iso, 24.7, 10.0, 1.3, 6.5, pal.grass);
+  // Lush Green Lawns, City Block Parks, Riverside Promenades & Gravel Railbed
+  drawTileQuad(ctx, iso, 0, 0, TOWN_W, 1.7, '#b8b0a3'); // Railway gravel ballast along north edge
+  drawTileQuad(ctx, iso, 0, TOWN_H - 2.0, TOWN_W, 2.0, pal.grass); // Southern green belt
+  drawTileQuad(ctx, iso, 0, 1.7, 1.5, 8.0, pal.grass); // West north border
+  drawTileQuad(ctx, iso, 0, 22.8, 1.5, 8.5, pal.grass); // West south border
+  drawTileQuad(ctx, iso, 19.6, 1.7, 4.1, 7.1, pal.grass); // West riverside sakura promenade
+  drawTileQuad(ctx, iso, 25.4, 1.7, 8.6, 5.2, pal.grass); // Civic plaza lawn around City Hall
+  drawTileQuad(ctx, iso, 25.4, 13.0, 8.8, 6.2, pal.grass); // Central Sakura Park Square!
+  drawTileQuad(ctx, iso, 42.4, 1.7, 3.6, 7.1, pal.grass); // Northeast business park lawn
+  drawTileQuad(ctx, iso, 44.6, 22.8, 1.4, 8.5, pal.grass); // East border lawn
 
   // 3. Northern Japanese Railway Track (線路) along gy = 0.4..1.15
   drawRailwayTrack(ctx, iso);
 
-  // 4. Sparkling Neighborhood Canal (gx = 14)
-  drawTileQuad(ctx, iso, 13.9, 1.4, 1.2, TOWN_H - 1.4, '#9b948b', INK, 1.4);
-  drawTileQuad(ctx, iso, 14.05, 1.4, 0.9, TOWN_H - 1.4, pal.water);
+  // 4. Sparkling Neighborhood Canal (tx = 24)
+  drawTileQuad(ctx, iso, 23.85, 1.6, 1.3, TOWN_H - 1.6, '#9b948b', INK, 1.4);
+  drawTileQuad(ctx, iso, 24.02, 1.6, 0.96, TOWN_H - 1.6, pal.water);
   ctx.save();
   ctx.strokeStyle = 'rgba(255, 253, 246, 0.56)';
   ctx.lineWidth = 1.6;
-  for (let i = 0; i < 15; i++) {
-    const ry = ((i * 1.15 + timeSec * 0.45) % (TOWN_H - 2.0)) + 1.6;
-    if ((ry > 5.7 && ry < 10.1) || (ry > 12.7 && ry < 14.1)) continue;
-    const pA = gridToScreen(14.25 + (i % 2) * 0.25, ry, iso);
-    const pB = gridToScreen(14.25 + (i % 2) * 0.25, ry + 0.35, iso);
+  for (let i = 0; i < 24; i++) {
+    const ry = ((i * 1.25 + timeSec * 0.45) % (TOWN_H - 2.4)) + 1.8;
+    if ((ry > 8.7 && ry < 13.2) || (ry > 18.7 && ry < 23.2) || (ry > 26.8 && ry < 29.0)) continue;
+    const pA = gridToScreen(24.25 + (i % 2) * 0.28, ry, iso);
+    const pB = gridToScreen(24.25 + (i % 2) * 0.28, ry + 0.4, iso);
     ctx.beginPath();
     ctx.moveTo(pA.x, pA.y);
     ctx.lineTo(pB.x, pB.y);
@@ -216,47 +313,85 @@ export function renderTownScene(
   }
   ctx.restore();
 
-  // 5. Main Wide Asphalt Avenue (gy = 7..9), Side Streets & South Backstreet Alley (ty = 13)
-  drawTileQuad(ctx, iso, 0, 7, TOWN_W, 2, pal.asphalt, INK, 1.4);
-  drawTileQuad(ctx, iso, 8.0, 3.8, 1.4, 3.2, pal.asphalt, 'rgba(74,46,32,0.35)', 1);
-  drawTileQuad(ctx, iso, 8.0, 9.0, 1.4, 7.6, pal.asphalt, 'rgba(74,46,32,0.35)', 1);
-  drawTileQuad(ctx, iso, 19.1, 9.0, 1.1, 7.6, pal.asphalt, 'rgba(74,46,32,0.35)', 1);
-  // Subtle stone-paved south backstreet alley (ty = 12.9..13.9)
-  drawTileQuad(ctx, iso, 1.4, 12.85, 23.4, 1.05, '#dfd0b8', 'rgba(74,46,32,0.22)', 1);
+  // 5. FULL RECTANGULAR CITY-BLOCK ROAD NETWORK ("Jalan Kotak & Persimpangan")
+  // 2 Full Horizontal Asphalt Boulevards (North Blvd gy=10..12 & South Blvd gy=20..22)
+  drawTileQuad(ctx, iso, 0, 10, TOWN_W, 2, pal.asphalt, INK, 1.4);
+  drawTileQuad(ctx, iso, 0, 20, TOWN_W, 2, pal.asphalt, INK, 1.4);
 
-  // Red Main Bridge Deck spanning canal across gy = 6..10
-  drawTileQuad(ctx, iso, 13.85, 6.0, 1.3, 1.0, '#d8c0a2', INK, 1.5);
-  drawTileQuad(ctx, iso, 13.85, 9.0, 1.3, 1.0, '#d8c0a2', INK, 1.5);
-  drawTileQuad(ctx, iso, 13.85, 7.0, 1.3, 2.0, pal.asphalt, INK, 1.5);
+  // 4 Vertical Asphalt Streets connecting North Blvd & South Blvd into 3 closed rectangular blocks!
+  drawTileQuad(ctx, iso, 1.6, 10.0, 1.4, 12.0, pal.asphalt, 'rgba(74,46,32,0.35)', 1.1); // West Ring St (closes West Block)
+  drawTileQuad(ctx, iso, 13.0, 4.6, 1.6, 24.0, pal.asphalt, 'rgba(74,46,32,0.35)', 1.1); // West-Mid 4-Way Avenue
+  drawTileQuad(ctx, iso, 34.4, 5.0, 1.6, 23.6, pal.asphalt, 'rgba(74,46,32,0.35)', 1.1); // East-Mid Business 4-Way Avenue
+  drawTileQuad(ctx, iso, 43.2, 10.0, 1.4, 12.0, pal.asphalt, 'rgba(74,46,32,0.35)', 1.1); // East Ring St (closes East Block)
 
-  // South Wooden Footbridge across canal at ty = 13
-  drawTileQuad(ctx, iso, 13.85, 12.85, 1.3, 1.05, '#c79663', INK, 1.5);
+  // Subtle stone-paved southern residential lane (gy = 27.0..28.2)
+  drawTileQuad(ctx, iso, 2.0, 27.0, 41.5, 1.2, '#dfd0b8', 'rgba(74,46,32,0.22)', 1);
 
-  // Yellow Tactile Paving Strips (Tenji Blocks) along sidewalks
-  drawTileQuad(ctx, iso, 0.3, 6.78, TOWN_W - 0.6, 0.16, '#e5bd4b');
-  drawTileQuad(ctx, iso, 0.3, 9.06, TOWN_W - 0.6, 0.16, '#e5bd4b');
+  // Red North Bridge spanning canal across gy = 9..13
+  drawTileQuad(ctx, iso, 23.8, 9.0, 1.4, 1.0, '#d8c0a2', INK, 1.5);
+  drawTileQuad(ctx, iso, 23.8, 12.0, 1.4, 1.0, '#d8c0a2', INK, 1.5);
+  drawTileQuad(ctx, iso, 23.8, 10.0, 1.4, 2.0, pal.asphalt, INK, 1.5);
 
-  // White dashed center lane markings
-  for (let x = 0.5; x < TOWN_W - 0.6; x += 1.45) {
-    if ((x > 2.8 && x < 4.5) || (x > 10.3 && x < 12.0) || (x > 15.8 && x < 17.5) || (x > 21.6 && x < 23.3)) continue;
-    drawTileQuad(ctx, iso, x, 7.94, 0.75, 0.11, 'rgba(255, 250, 236, 0.78)');
-  }
+  // Red South Bridge spanning canal across gy = 19..23
+  drawTileQuad(ctx, iso, 23.8, 19.0, 1.4, 1.0, '#d8c0a2', INK, 1.5);
+  drawTileQuad(ctx, iso, 23.8, 22.0, 1.4, 1.0, '#d8c0a2', INK, 1.5);
+  drawTileQuad(ctx, iso, 23.8, 20.0, 1.4, 2.0, pal.asphalt, INK, 1.5);
 
-  // 4 White Japanese Zebra Crosswalks (横断歩道)
-  [3.1, 10.7, 16.2, 22.0].forEach((cx) => {
-    for (let s = 0; s < 4; s++) {
-      drawTileQuad(ctx, iso, cx, 7.15 + s * 0.45, 0.92, 0.24, 'rgba(255, 252, 242, 0.9)');
+  // Far-South Wooden Footbridge across canal at gy = 27.0..28.2
+  drawTileQuad(ctx, iso, 23.8, 27.0, 1.4, 1.2, '#c79663', INK, 1.5);
+
+  // Yellow Tactile Paving Strips (Tenji Blocks) along North & South Boulevards
+  drawTileQuad(ctx, iso, 0.3, 9.78, TOWN_W - 0.6, 0.16, '#e5bd4b');
+  drawTileQuad(ctx, iso, 0.3, 12.06, TOWN_W - 0.6, 0.16, '#e5bd4b');
+  drawTileQuad(ctx, iso, 0.3, 19.78, TOWN_W - 0.6, 0.16, '#e5bd4b');
+  drawTileQuad(ctx, iso, 0.3, 22.06, TOWN_W - 0.6, 0.16, '#e5bd4b');
+
+  // White dashed center lane markings along BOTH North & South Boulevards
+  const crosswalkXs = [4.2, 16.2, 28.0, 38.0, 41.6];
+  const verticalCrossXs = [13.0, 34.4];
+  [10.94, 20.94].forEach((laneY) => {
+    for (let x = 0.5; x < TOWN_W - 0.6; x += 1.45) {
+      if (crosswalkXs.some((cx) => x > cx - 0.4 && x < cx + 1.35)) continue;
+      if (verticalCrossXs.some((vx) => x > vx - 0.6 && x < vx + 2.0)) continue;
+      if (x < 3.4 || x > 42.6) continue;
+      drawTileQuad(ctx, iso, x, laneY, 0.78, 0.11, 'rgba(255, 250, 236, 0.78)');
     }
+  });
+
+  // White dashed center lane markings along Vertical Streets (West-Mid & East-Mid!)
+  [13.75, 35.15].forEach((laneX) => {
+    for (let y = 5.4; y < 28.0; y += 1.45) {
+      if ((y > 9.1 && y < 12.8) || (y > 19.1 && y < 22.8)) continue;
+      drawTileQuad(ctx, iso, laneX, y, 0.11, 0.72, 'rgba(255, 250, 236, 0.72)');
+    }
+  });
+
+  // Zebra Crosswalks on BOTH North Blvd (gy=10) & South Blvd (gy=20)
+  [10.15, 20.15].forEach((baseY) => {
+    crosswalkXs.forEach((cx) => {
+      for (let s = 0; s < 4; s++) {
+        drawTileQuad(ctx, iso, cx, baseY + s * 0.45, 0.96, 0.24, 'rgba(255, 252, 242, 0.9)');
+      }
+    });
+  });
+
+  // Vertical Intersection Zebra Crosswalks (crossing West-Mid & East-Mid streets!)
+  [13.15, 34.55].forEach((vx) => {
+    [9.15, 12.25, 19.15, 22.25].forEach((vy) => {
+      for (let s = 0; s < 3; s++) {
+        drawTileQuad(ctx, iso, vx + s * 0.46, vy, 0.24, 0.65, 'rgba(255, 252, 242, 0.88)');
+      }
+    });
   });
 
   // Rain puddles when raining
   if (isRaining) {
     [
-      { x: 1.8, y: 7.5 },
-      { x: 6.4, y: 8.2 },
-      { x: 12.6, y: 7.6 },
-      { x: 18.0, y: 8.1 },
-      { x: 23.4, y: 7.6 },
+      { x: 5.5, y: 10.5 },
+      { x: 18.6, y: 10.6 },
+      { x: 29.0, y: 11.1 },
+      { x: 10.4, y: 20.8 },
+      { x: 30.4, y: 21.1 },
     ].forEach((pd) => {
       const pt = gridToScreen(pd.x, pd.y, iso);
       ctx.fillStyle = 'rgba(170, 200, 224, 0.36)';
@@ -274,7 +409,7 @@ export function renderTownScene(
       if (idx === activePath.length - 1) return;
       const sp = gridToScreen(pt.x, pt.y, iso);
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, 3.2, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, 3.0, 0, Math.PI * 2);
       ctx.fill();
     });
     const last = activePath[activePath.length - 1];
@@ -288,7 +423,7 @@ export function renderTownScene(
     ctx.restore();
   }
 
-  // 7. Depth-Sorted Renderables: Commuter Train, 2 Vehicles, Bridges, Buildings, Decors, NPCs & Raka
+  // 7. Depth-Sorted Renderables: Commuter Train, 4 Vehicles (Horizontal + Vertical!), Bridges, Buildings, Decors, NPCs & Raka
   interface DrawNode {
     depth: number;
     draw: () => void;
@@ -296,7 +431,7 @@ export function renderTownScene(
   const nodes: DrawNode[] = [];
 
   // Live Animated Japanese Commuter Train (電車) gliding along gy = 0.45
-  const trainCycle = (timeSec * 2.1) % 40;
+  const trainCycle = (timeSec * 2.4) % 60;
   const trainHeadGx = trainCycle - 6;
   if (trainHeadGx > -5 && trainHeadGx < TOWN_W + 4) {
     nodes.push({
@@ -305,44 +440,78 @@ export function renderTownScene(
     });
   }
 
-  // Live Animated Vehicle 1: Westbound Sage Kei-van (gy = 7.12)
-  const car1Cycle = (timeSec * 1.45) % 34;
+  // Live Animated Vehicle 1: Westbound Sage Kei-van on North Blvd (gy = 10.12)
+  const car1Cycle = (timeSec * 1.65) % 54;
   const car1Gx = TOWN_W + 2 - car1Cycle;
   if (car1Gx > -1.5 && car1Gx < TOWN_W + 0.5) {
     nodes.push({
-      depth: car1Gx + 7.5 + 0.6,
-      draw: () => drawKeiCar(ctx, iso, car1Gx, 7.12, pal.lampsOn, '#79a88e', '#5d8a72', false),
+      depth: car1Gx + 10.5 + 0.6,
+      draw: () => drawKeiCar(ctx, iso, car1Gx, 10.12, pal.lampsOn, '#79a88e', '#5d8a72', false),
     });
   }
 
-  // Live Animated Vehicle 2: Eastbound Cream & Coral Delivery Van (gy = 8.15)
-  const car2Cycle = (timeSec * 1.25 + 14) % 36;
+  // Live Animated Vehicle 2: Eastbound Cream & Coral Delivery Van on North Blvd (gy = 11.15)
+  const car2Cycle = (timeSec * 1.45 + 18) % 56;
   const car2Gx = car2Cycle - 2.5;
   if (car2Gx > -1.5 && car2Gx < TOWN_W + 0.5) {
     nodes.push({
-      depth: car2Gx + 8.5 + 0.6,
-      draw: () => drawKeiCar(ctx, iso, car2Gx, 8.15, pal.lampsOn, '#d97859', '#b55c40', true),
+      depth: car2Gx + 11.5 + 0.6,
+      draw: () => drawKeiCar(ctx, iso, car2Gx, 11.15, pal.lampsOn, '#d97859', '#b55c40', true),
     });
   }
 
-  // Red Main Bridge Railings
+  // Live Animated Vehicle 3: Eastbound Sky-Blue Compact Car on South Ring Blvd (gy = 21.15)
+  const car3Cycle = (timeSec * 1.35 + 8) % 56;
+  const car3Gx = car3Cycle - 2.5;
+  if (car3Gx > -1.5 && car3Gx < TOWN_W + 0.5) {
+    nodes.push({
+      depth: car3Gx + 21.5 + 0.6,
+      draw: () => drawKeiCar(ctx, iso, car3Gx, 21.15, pal.lampsOn, '#6d99ba', '#537c9c', true),
+    });
+  }
+
+  // Live Animated Vehicle 4: Southbound Mustard Kei-Car cruising along Vertical West-Mid Street (gx = 13.42)!
+  const vCarCycle = (timeSec * 1.2 + 5) % 28;
+  const vCarGy = 4.8 + vCarCycle;
+  if (vCarGy < 28.0) {
+    nodes.push({
+      depth: 13.8 + vCarGy + 0.6,
+      draw: () => {
+        drawIsoBox(ctx, iso, 13.42, vCarGy, 0.72, 1.18, 16, '#fff7e8', '#e0a94f', '#c48f39', 1.8);
+        const topIso = { ...iso, originY: iso.originY - 14 };
+        drawIsoBox(ctx, topIso, 13.48, vCarGy + 0.14, 0.6, 0.88, 10, '#fffdf6', '#cde6f0', '#b1d2e0', 1.4);
+      },
+    });
+  }
+
+  // Red North Bridge Railings (tx = 24, gy = 9..13)
   nodes.push({
-    depth: 14.5 + 6.05,
-    draw: () => drawBridgeRailing(ctx, iso, 13.85, 6.0, 1.3),
+    depth: 24.5 + 9.05,
+    draw: () => drawBridgeRailing(ctx, iso, 23.8, 9.0, 1.4),
   });
   nodes.push({
-    depth: 14.5 + 10.05,
-    draw: () => drawBridgeRailing(ctx, iso, 13.85, 10.0, 1.3),
+    depth: 24.5 + 13.05,
+    draw: () => drawBridgeRailing(ctx, iso, 23.8, 13.0, 1.4),
   });
 
-  // South Wooden Footbridge low railings
+  // Red South Bridge Railings (tx = 24, gy = 19..23)
   nodes.push({
-    depth: 14.5 + 12.88,
-    draw: () => drawWoodBridgeRailing(ctx, iso, 13.85, 12.85, 1.3),
+    depth: 24.5 + 19.05,
+    draw: () => drawBridgeRailing(ctx, iso, 23.8, 19.0, 1.4),
   });
   nodes.push({
-    depth: 14.5 + 13.9,
-    draw: () => drawWoodBridgeRailing(ctx, iso, 13.85, 13.9, 1.3),
+    depth: 24.5 + 23.05,
+    draw: () => drawBridgeRailing(ctx, iso, 23.8, 23.0, 1.4),
+  });
+
+  // Far-South Wooden Footbridge low railings
+  nodes.push({
+    depth: 24.5 + 27.02,
+    draw: () => drawWoodBridgeRailing(ctx, iso, 23.8, 27.0, 1.4),
+  });
+  nodes.push({
+    depth: 24.5 + 28.22,
+    draw: () => drawWoodBridgeRailing(ctx, iso, 23.8, 28.2, 1.4),
   });
 
   // All Town Landmarks / Buildings
@@ -355,7 +524,7 @@ export function renderTownScene(
     });
   }
 
-  // Aesthetic Town Props, Houses & Trees
+  // Aesthetic Town Props, Houses, 6F Office Tower & Trees
   for (const dec of TOWN_DECORS) {
     const depth = dec.gx + (dec.w ?? 0.5) + dec.gy + (dec.d ?? 0.5) - 0.3;
     nodes.push({
@@ -364,7 +533,7 @@ export function renderTownScene(
     });
   }
 
-  // 7 Strolling Local Residents across avenues & south backstreet
+  // 10 Strolling Local Residents & Shoppers across North Blvd, South Blvd & Vertical Streets
   for (const w of TOWN_WALKERS) {
     const span = w.end - w.start;
     const prog = (timeSec * w.speed + w.offset) % (span * 2);
@@ -378,7 +547,7 @@ export function renderTownScene(
     });
   }
 
-  // 6 Ordinary Non-Story NPCs Guarding Building Entrances & Corners
+  // 8 Ordinary Non-Story NPCs Guarding Building Entrances & Plazas
   for (const npc of TOWN_STATIC_NPCS) {
     nodes.push({
       depth: npc.gx + npc.gy + 0.3,
@@ -388,14 +557,14 @@ export function renderTownScene(
 
   // Kenji at Sakura Park!
   nodes.push({
-    depth: 17.5 + 10.1 + 0.3,
-    draw: () => drawKenjiNpc(ctx, iso, 17.5, 10.1, timeSec),
+    depth: 30.8 + 14.0 + 0.3,
+    draw: () => drawKenjiNpc(ctx, iso, 30.8, 14.0, timeSec),
   });
 
-  // Protagonist Raka
+  // Protagonist Raka (wearing equipped outfit!)
   nodes.push({
     depth: player.gx + player.gy + 0.35,
-    draw: () => drawProtagonist(ctx, iso, player, timeSec),
+    draw: () => drawProtagonist(ctx, iso, player, timeSec, state.equippedOutfit),
   });
 
   nodes.sort((a, b) => a.depth - b.depth);
@@ -618,9 +787,9 @@ function drawDecorProp(
 
     case 'house_cream':
     case 'house_wood': {
-      const w = dec.w ?? 2.3;
-      const d = dec.d ?? 1.9;
-      const h = iso.tileH * 2.15;
+      const w = dec.w ?? 2.8;
+      const d = dec.d ?? 2.2;
+      const h = iso.tileH * 2.55;
       const isWood = dec.kind === 'house_wood';
       drawIsoBox(
         ctx,
@@ -635,34 +804,88 @@ function drawDecorProp(
         isWood ? '#bfa078' : '#e6dcc8',
         1.9
       );
+      drawMultiStoryFacade(
+        ctx,
+        iso,
+        dec.gx,
+        dec.gy,
+        w,
+        d,
+        h,
+        2,
+        1,
+        2,
+        1,
+        pal.windowGlow,
+        isWood ? 'rgba(90,62,42,0.55)' : 'rgba(130,104,84,0.5)'
+      );
       const roofIso = { ...iso, originY: iso.originY - h };
       drawIsoBox(
         ctx,
         roofIso,
-        dec.gx - 0.1,
-        dec.gy - 0.1,
-        w + 0.2,
-        d + 0.2,
+        dec.gx - 0.12,
+        dec.gy - 0.12,
+        w + 0.24,
+        d + 0.24,
         12,
         isWood ? '#57463e' : '#735a4b',
         isWood ? '#473932' : '#5e493d',
         isWood ? '#382c26' : '#4a392f',
         1.8
       );
-      // Warm residential window glow
-      const w0 = gridToScreen(dec.gx + 0.45, dec.gy + d + 0.01, iso);
-      const w1 = gridToScreen(dec.gx + 1.2, dec.gy + d + 0.01, iso);
+      // Ground-floor warm window & wooden front door
+      const w0 = gridToScreen(dec.gx + 0.4, dec.gy + d + 0.01, iso);
+      const w1 = gridToScreen(dec.gx + 1.25, dec.gy + d + 0.01, iso);
       drawPoly(
         ctx,
-        [{ x: w0.x, y: w0.y - 34 }, { x: w1.x, y: w1.y - 34 }, { x: w1.x, y: w1.y - 16 }, { x: w0.x, y: w0.y - 16 }],
+        [{ x: w0.x, y: w0.y - 30 }, { x: w1.x, y: w1.y - 30 }, { x: w1.x, y: w1.y - 10 }, { x: w0.x, y: w0.y - 10 }],
         pal.windowGlow,
         INK,
         1.4
       );
-      // Front wooden door
-      const d0 = gridToScreen(dec.gx + w - 0.72, dec.gy + d + 0.01, iso);
-      const d1 = gridToScreen(dec.gx + w - 0.25, dec.gy + d + 0.01, iso);
+      const d0 = gridToScreen(dec.gx + w - 0.85, dec.gy + d + 0.01, iso);
+      const d1 = gridToScreen(dec.gx + w - 0.32, dec.gy + d + 0.01, iso);
       drawPoly(ctx, [{ x: d0.x, y: d0.y - 28 }, { x: d1.x, y: d1.y - 28 }, d1, d0], '#855a3b', INK, 1.4);
+      break;
+    }
+
+    case 'office_tower': {
+      // Towering 6-story modern Tokyo corporate skyscraper!
+      const w = dec.w ?? 4.4;
+      const d = dec.d ?? 3.0;
+      const h = iso.tileH * 7.1;
+      drawIsoBox(ctx, iso, dec.gx, dec.gy, w, d, h, '#758fa3', '#d5e0e8', '#b8c8d4', 2.1);
+      const winColor = pal.lampsOn ? 'rgba(255, 224, 134, 0.92)' : '#9ec6db';
+      const altWin = pal.lampsOn ? 'rgba(130, 165, 192, 0.72)' : '#badbeb';
+      drawMultiStoryFacade(ctx, iso, dec.gx, dec.gy, w, d, h, 6, 1, 5, 3, winColor, '#5b7285', altWin);
+      // Ground-floor double-glass corporate lobby
+      const l0 = gridToScreen(dec.gx + 0.55, dec.gy + d + 0.01, iso);
+      const l1 = gridToScreen(dec.gx + w - 0.55, dec.gy + d + 0.01, iso);
+      drawPoly(
+        ctx,
+        [{ x: l0.x, y: l0.y - h / 6 + 3 }, { x: l1.x, y: l1.y - h / 6 + 3 }, l1, l0],
+        pal.lampsOn ? 'rgba(255, 234, 165, 0.94)' : '#c2e1f0',
+        INK,
+        1.6
+      );
+      // Stepped architectural crown + HVAC penthouse + blinking aviation antenna
+      const topIso = { ...iso, originY: iso.originY - h };
+      drawIsoBox(ctx, topIso, dec.gx - 0.08, dec.gy - 0.08, w + 0.16, d + 0.16, 9, '#5b7285', '#495d6e', '#3a4b59', 1.8);
+      const pentIso = { ...topIso, originY: topIso.originY - 9 };
+      drawIsoBox(ctx, pentIso, dec.gx + 0.9, dec.gy + 0.7, w - 1.8, d - 1.4, 18, '#8fa6b8', '#6e8496', '#586d7d', 1.6);
+      const ant = gridToScreen(dec.gx + w * 0.5, dec.gy + d * 0.5, { ...pentIso, originY: pentIso.originY - 18 });
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ant.x, ant.y);
+      ctx.lineTo(ant.x, ant.y - 34);
+      ctx.stroke();
+      ctx.fillStyle = Math.floor(timeSec * 2) % 2 === 0 ? '#ff5447' : '#8c2d26';
+      ctx.beginPath();
+      ctx.arc(ant.x, ant.y - 36, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      drawSignBadge(ctx, gridToScreen(dec.gx + w * 0.5, dec.gy + d * 0.5, iso), -h - 32, '🏢 東ビジネスビル');
       break;
     }
 
@@ -850,38 +1073,139 @@ function drawLandmark(
   const strokeW = highlight ? 2.8 : 2;
   switch (lm.kind) {
     case 'apartment': {
-      const h = iso.tileH * 2.75;
+      // 3-Story Authentic Japanese Apartemen (さくら荘 · 3 Lantai)
+      const h = iso.tileH * 3.85;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#996c4d', '#f5e4ca', '#e5cfa9', strokeW);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 3, 1, 3, 2, pal.windowGlow, '#a67b5b');
       const roofIso = { ...iso, originY: iso.originY - h };
-      drawIsoBox(ctx, roofIso, lm.gx - 0.1, lm.gy - 0.1, lm.w + 0.2, lm.d + 0.2, 12, '#7d563c', '#694630', '#543624', 2);
-      const d0 = gridToScreen(lm.gx + 1.05, lm.gy + lm.d + 0.01, iso);
-      const d1 = gridToScreen(lm.gx + 1.75, lm.gy + lm.d + 0.01, iso);
-      drawPoly(ctx, [{ x: d0.x, y: d0.y - 34 }, { x: d1.x, y: d1.y - 34 }, d1, d0], highlight ? '#789cb3' : '#58788c', INK, 1.8);
-      [0.35, 1.55].forEach((off) => {
+      drawIsoBox(ctx, roofIso, lm.gx - 0.12, lm.gy - 0.12, lm.w + 0.24, lm.d + 0.24, 12, '#7d563c', '#694630', '#543624', 2);
+      // Ground-floor apartment doorway & flanking windows
+      const d0 = gridToScreen(lm.gx + lm.w * 0.5 - 0.42, lm.gy + lm.d + 0.01, iso);
+      const d1 = gridToScreen(lm.gx + lm.w * 0.5 + 0.42, lm.gy + lm.d + 0.01, iso);
+      drawPoly(ctx, [{ x: d0.x, y: d0.y - 32 }, { x: d1.x, y: d1.y - 32 }, d1, d0], highlight ? '#789cb3' : '#58788c', INK, 1.8);
+      [0.35, lm.w - 1.1].forEach((off) => {
         const w0 = gridToScreen(lm.gx + off, lm.gy + lm.d + 0.01, iso);
-        const w1 = gridToScreen(lm.gx + off + 0.8, lm.gy + lm.d + 0.01, iso);
+        const w1 = gridToScreen(lm.gx + off + 0.72, lm.gy + lm.d + 0.01, iso);
         drawPoly(
           ctx,
-          [{ x: w0.x, y: w0.y - h * 0.82 }, { x: w1.x, y: w1.y - h * 0.82 }, { x: w1.x, y: w1.y - h * 0.56 }, { x: w0.x, y: w0.y - h * 0.56 }],
+          [{ x: w0.x, y: w0.y - 28 }, { x: w1.x, y: w1.y - 28 }, { x: w1.x, y: w1.y - 11 }, { x: w0.x, y: w0.y - 11 }],
           pal.windowGlow,
           INK,
-          1.5
+          1.4
         );
       });
-      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 22, `🏠 ${lm.jpSign}`);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 24, `🏠 ${lm.jpSign}`);
+      break;
+    }
+
+    case 'office': {
+      // 5-Story Modern Japanese Office Tower (さくらオフィス · 5 Lantai)
+      const h = iso.tileH * 6.0;
+      drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#6f8ea6', '#dce6ee', '#bfd0de', strokeW);
+      const winColor = pal.lampsOn ? 'rgba(255, 224, 134, 0.94)' : '#9ec6db';
+      const altWin = pal.lampsOn ? 'rgba(135, 168, 194, 0.72)' : '#bde0f0';
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 5, 1, 5, 3, winColor, '#4e677a', altWin);
+      // Grand glazed corporate lobby with dark-steel awning canopy
+      const l0 = gridToScreen(lm.gx + 0.55, lm.gy + lm.d + 0.01, iso);
+      const l1 = gridToScreen(lm.gx + lm.w - 0.55, lm.gy + lm.d + 0.01, iso);
+      drawPoly(
+        ctx,
+        [{ x: l0.x, y: l0.y - h / 5 + 2 }, { x: l1.x, y: l1.y - h / 5 + 2 }, l1, l0],
+        pal.lampsOn ? 'rgba(255, 236, 170, 0.95)' : '#cbe8f5',
+        INK,
+        1.7
+      );
+      const canIso = { ...iso, originY: iso.originY - h / 5 };
+      drawIsoBox(ctx, canIso, lm.gx + 0.35, lm.gy + lm.d - 0.15, lm.w - 0.7, 0.55, 5, '#4c6578', '#394f5e', '#2c3d4a', 1.4);
+      // Rooftop architectural parapet, HVAC units & twin antennas
+      const topIso = { ...iso, originY: iso.originY - h };
+      drawIsoBox(ctx, topIso, lm.gx - 0.08, lm.gy - 0.08, lm.w + 0.16, lm.d + 0.16, 9, '#546f85', '#42596b', '#344757', 1.9);
+      const pentIso = { ...topIso, originY: topIso.originY - 9 };
+      drawIsoBox(ctx, pentIso, lm.gx + 0.95, lm.gy + 0.65, 1.5, 1.1, 14, '#92a9ba', '#738b9e', '#5d7385', 1.5);
+      drawIsoBox(ctx, pentIso, lm.gx + 2.85, lm.gy + 1.0, 0.9, 0.85, 10, '#c2ccd4', '#9aa6b0', '#7e8a94', 1.4);
+      const ant = gridToScreen(lm.gx + 1.7, lm.gy + 1.2, { ...pentIso, originY: pentIso.originY - 14 });
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ant.x, ant.y);
+      ctx.lineTo(ant.x, ant.y - 26);
+      ctx.stroke();
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 32, `🏢 ${lm.jpSign}`);
+      break;
+    }
+
+    case 'clothing': {
+      // Chic 2-Story Japanese Clothing Boutique (洋服店 · 2 Lantai)
+      const h = iso.tileH * 2.85;
+      drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#c26b7c', '#fff6f8', '#f0dde1', strokeW);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 2, 1, 3, 2, pal.windowGlow, '#c26b7c');
+      const roofIso = { ...iso, originY: iso.originY - h };
+      drawIsoBox(ctx, roofIso, lm.gx - 0.08, lm.gy - 0.08, lm.w + 0.16, lm.d + 0.16, 10, '#ad5869', '#944656', '#7d3846', 1.7);
+      // Boutique display window with colorful hanging outfits
+      const w0 = gridToScreen(lm.gx + 0.3, lm.gy + lm.d + 0.01, iso);
+      const w1 = gridToScreen(lm.gx + lm.w - 0.3, lm.gy + lm.d + 0.01, iso);
+      drawPoly(
+        ctx,
+        [{ x: w0.x, y: w0.y - 31 }, { x: w1.x, y: w1.y - 31 }, { x: w1.x, y: w1.y - 5 }, { x: w0.x, y: w0.y - 5 }],
+        pal.lampsOn ? 'rgba(255, 232, 165, 0.94)' : '#f5e8ef',
+        INK,
+        1.6
+      );
+      // Cute striped boutique canopy above storefront
+      const awIso = { ...iso, originY: iso.originY - 31 };
+      drawIsoBox(ctx, awIso, lm.gx + 0.15, lm.gy + lm.d - 0.12, lm.w - 0.3, 0.42, 6, '#e895a5', '#c26b7c', '#9e5060', 1.4);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 22, `👕 ${lm.jpSign}`);
+      break;
+    }
+
+    case 'furniture': {
+      // Spacious 3-Story Japanese Furniture & Home Store (家具屋 · 3 Lantai)
+      const h = iso.tileH * 3.85;
+      drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#4e7868', '#f7f1e3', '#e6dcc8', strokeW);
+      drawMultiStoryFacade(
+        ctx,
+        iso,
+        lm.gx,
+        lm.gy,
+        lm.w,
+        lm.d,
+        h,
+        3,
+        1,
+        4,
+        2,
+        pal.lampsOn ? 'rgba(255, 224, 140, 0.94)' : '#d9ebe3',
+        '#4e7868'
+      );
+      const roofIso = { ...iso, originY: iso.originY - h };
+      drawIsoBox(ctx, roofIso, lm.gx - 0.1, lm.gy - 0.1, lm.w + 0.2, lm.d + 0.2, 11, '#3c6153', '#2f4f43', '#243d34', 1.8);
+      // Wide ground showroom glass displaying warm interior
+      const g0 = gridToScreen(lm.gx + 0.4, lm.gy + lm.d + 0.01, iso);
+      const g1 = gridToScreen(lm.gx + lm.w - 0.4, lm.gy + lm.d + 0.01, iso);
+      drawPoly(
+        ctx,
+        [{ x: g0.x, y: g0.y - 34 }, { x: g1.x, y: g1.y - 34 }, { x: g1.x, y: g1.y - 4 }, { x: g0.x, y: g0.y - 4 }],
+        pal.lampsOn ? 'rgba(255, 234, 160, 0.94)' : '#e4f0e8',
+        INK,
+        1.7
+      );
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 24, `🛋️ ${lm.jpSign}`);
       break;
     }
 
     case 'station': {
-      const h = iso.tileH * 2.25;
+      // Wide 2-Story Japanese Commuter Station (さくら駅 · 2 Lantai Luas)
+      const h = iso.tileH * 3.0;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#5b7c8c', '#f6efe4', '#e3d8c8', strokeW);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 2, 1, 4, 2, pal.lampsOn ? 'rgba(255, 224, 134, 0.9)' : '#bfe0ee', '#446575');
       const roofIso = { ...iso, originY: iso.originY - h };
-      drawIsoBox(ctx, roofIso, lm.gx - 0.1, lm.gy - 0.1, lm.w + 0.2, lm.d + 0.2, 11, '#446575', '#365261', '#29404d', 2);
-      const g0 = gridToScreen(lm.gx + 0.5, lm.gy + lm.d + 0.01, iso);
-      const g1 = gridToScreen(lm.gx + lm.w - 0.5, lm.gy + lm.d + 0.01, iso);
+      drawIsoBox(ctx, roofIso, lm.gx - 0.14, lm.gy - 0.12, lm.w + 0.28, lm.d + 0.24, 12, '#446575', '#365261', '#29404d', 2);
+      // Wide concourse glass entrance gates
+      const g0 = gridToScreen(lm.gx + 0.55, lm.gy + lm.d + 0.01, iso);
+      const g1 = gridToScreen(lm.gx + lm.w - 0.55, lm.gy + lm.d + 0.01, iso);
       drawPoly(
         ctx,
-        [{ x: g0.x, y: g0.y - 38 }, { x: g1.x, y: g1.y - 38 }, g1, g0],
+        [{ x: g0.x, y: g0.y - 34 }, { x: g1.x, y: g1.y - 34 }, g1, g0],
         pal.lampsOn ? 'rgba(255, 226, 138, 0.92)' : '#cce6f0',
         INK,
         1.8
@@ -891,53 +1215,57 @@ function drawLandmark(
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(clk.x, clk.y - h * 0.72, 9, 0, Math.PI * 2);
+      ctx.arc(clk.x, clk.y - h * 0.52, 9.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(clk.x, clk.y - h * 0.72);
-      ctx.lineTo(clk.x, clk.y - h * 0.72 - 5);
-      ctx.moveTo(clk.x, clk.y - h * 0.72);
-      ctx.lineTo(clk.x + 4, clk.y - h * 0.72 + 1);
+      ctx.moveTo(clk.x, clk.y - h * 0.52);
+      ctx.lineTo(clk.x, clk.y - h * 0.52 - 5.5);
+      ctx.moveTo(clk.x, clk.y - h * 0.52);
+      ctx.lineTo(clk.x + 4.5, clk.y - h * 0.52 + 1);
       ctx.stroke();
-      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 22, `🚉 ${lm.jpSign}`);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 24, `🚉 ${lm.jpSign}`);
       break;
     }
 
     case 'cityhall': {
-      const h = iso.tileH * 2.6;
+      // Grand 4-Story Civic Building (さくら区役所 · 4 Lantai)
+      const h = iso.tileH * 4.7;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#788996', '#f2ede2', '#dfd8c8', strokeW);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 4, 1, 5, 3, pal.windowGlow, '#6d7c87');
       const topIso = { ...iso, originY: iso.originY - h };
-      drawIsoBox(ctx, topIso, lm.gx + 0.15, lm.gy + 0.15, lm.w - 0.3, lm.d - 0.3, 10, '#5f707d', '#4d5d69', '#3d4a54', 1.8);
-      const g0 = gridToScreen(lm.gx + 0.75, lm.gy + lm.d + 0.01, iso);
-      const g1 = gridToScreen(lm.gx + lm.w - 0.75, lm.gy + lm.d + 0.01, iso);
-      drawPoly(ctx, [{ x: g0.x, y: g0.y - 36 }, { x: g1.x, y: g1.y - 36 }, g1, g0], pal.windowGlow, INK, 1.6);
-      const fp = gridToScreen(lm.gx + 0.5, lm.gy + 0.5, topIso);
+      drawIsoBox(ctx, topIso, lm.gx + 0.2, lm.gy + 0.2, lm.w - 0.4, lm.d - 0.4, 13, '#5f707d', '#4d5d69', '#3d4a54', 1.8);
+      // Grand pillared entrance glass
+      const g0 = gridToScreen(lm.gx + 0.85, lm.gy + lm.d + 0.01, iso);
+      const g1 = gridToScreen(lm.gx + lm.w - 0.85, lm.gy + lm.d + 0.01, iso);
+      drawPoly(ctx, [{ x: g0.x, y: g0.y - 34 }, { x: g1.x, y: g1.y - 34 }, g1, g0], pal.windowGlow, INK, 1.6);
+      const fp = gridToScreen(lm.gx + 0.7, lm.gy + 0.7, { ...topIso, originY: topIso.originY - 13 });
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(fp.x, fp.y - 6);
+      ctx.moveTo(fp.x, fp.y - 2);
       ctx.lineTo(fp.x, fp.y - 34);
       ctx.stroke();
       ctx.fillStyle = '#3b8da8';
-      ctx.fillRect(fp.x, fp.y - 34, 16, 10);
-      ctx.strokeRect(fp.x, fp.y - 34, 16, 10);
-      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 24, `🏛️ ${lm.jpSign}`);
+      ctx.fillRect(fp.x, fp.y - 34, 18, 11);
+      ctx.strokeRect(fp.x, fp.y - 34, 18, 11);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 32, `🏛️ ${lm.jpSign}`);
       break;
     }
 
     case 'laundry': {
-      const h = iso.tileH * 1.9;
+      // Cozy 1-Story Coin Laundry
+      const h = iso.tileH * 1.95;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#6ca9c9', '#f7fbff', '#e1eef5', strokeW);
       const awIso = { ...iso, originY: iso.originY - h + 12 };
       drawIsoBox(ctx, awIso, lm.gx - 0.06, lm.gy - 0.06, lm.w + 0.12, lm.d + 0.12, 10, '#5a99ba', '#e88b5a', '#4881a1', 1.6);
-      [0.55, 1.15, 1.75].forEach((off) => {
+      [0.6, 1.4, 2.2].forEach((off) => {
         const dp = gridToScreen(lm.gx + off, lm.gy + lm.d + 0.02, iso);
         ctx.fillStyle = '#cbe7f5';
         ctx.strokeStyle = INK;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(dp.x, dp.y - 16, 6.5, 0, Math.PI * 2);
+        ctx.arc(dp.x, dp.y - 16, 7, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       });
@@ -946,39 +1274,42 @@ function drawLandmark(
     }
 
     case 'bookstore': {
-      const h = iso.tileH * 2.1;
+      // 2-Story Classic Bookshop (本屋 · 2 Lantai)
+      const h = iso.tileH * 2.9;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#4d785e', '#f7efe0', '#e3d7c0', strokeW);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 2, 1, 3, 2, pal.windowGlow, '#3d634d');
       const awIso = { ...iso, originY: iso.originY - h };
-      drawIsoBox(ctx, awIso, lm.gx - 0.06, lm.gy - 0.06, lm.w + 0.12, lm.d + 0.12, 10, '#3d634d', '#2e4f3c', '#233d2e', 1.6);
+      drawIsoBox(ctx, awIso, lm.gx - 0.08, lm.gy - 0.08, lm.w + 0.16, lm.d + 0.16, 10, '#3d634d', '#2e4f3c', '#233d2e', 1.6);
       const w0 = gridToScreen(lm.gx + 0.35, lm.gy + lm.d + 0.01, iso);
       const w1 = gridToScreen(lm.gx + lm.w - 0.35, lm.gy + lm.d + 0.01, iso);
-      drawPoly(ctx, [{ x: w0.x, y: w0.y - 36 }, { x: w1.x, y: w1.y - 36 }, { x: w1.x, y: w1.y - 8 }, { x: w0.x, y: w0.y - 8 }], pal.windowGlow, INK, 1.6);
-      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 20, `📚 ${lm.jpSign}`);
+      drawPoly(ctx, [{ x: w0.x, y: w0.y - 32 }, { x: w1.x, y: w1.y - 32 }, { x: w1.x, y: w1.y - 6 }, { x: w0.x, y: w0.y - 6 }], pal.windowGlow, INK, 1.6);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 22, `📚 ${lm.jpSign}`);
       break;
     }
 
     case 'postoffice': {
-      const h = iso.tileH * 2.05;
+      // 2-Story Japan Post Office (郵便局 · 2 Lantai)
+      const h = iso.tileH * 2.8;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#cf4d3a', '#fcf7ee', '#e8dfd1', strokeW);
-      const awIso = { ...iso, originY: iso.originY - h + 14 };
-      drawIsoBox(ctx, awIso, lm.gx - 0.05, lm.gy - 0.05, lm.w + 0.1, lm.d + 0.1, 9, '#cf4d3a', '#b53c2b', '#942e20', 1.5);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 2, 1, 3, 2, pal.windowGlow, '#cf4d3a');
+      const awIso = { ...iso, originY: iso.originY - h + 10 };
+      drawIsoBox(ctx, awIso, lm.gx - 0.06, lm.gy - 0.06, lm.w + 0.12, lm.d + 0.12, 9, '#cf4d3a', '#b53c2b', '#942e20', 1.5);
       const g0 = gridToScreen(lm.gx + 0.4, lm.gy + lm.d + 0.01, iso);
       const g1 = gridToScreen(lm.gx + lm.w - 0.4, lm.gy + lm.d + 0.01, iso);
-      drawPoly(ctx, [{ x: g0.x, y: g0.y - 34 }, { x: g1.x, y: g1.y - 34 }, g1, g0], pal.windowGlow, INK, 1.6);
-      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 18, `📮 ${lm.jpSign}`);
+      drawPoly(ctx, [{ x: g0.x, y: g0.y - 30 }, { x: g1.x, y: g1.y - 30 }, g1, g0], pal.windowGlow, INK, 1.6);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 22, `📮 ${lm.jpSign}`);
       break;
     }
 
     case 'ramen': {
+      // Intimate 1-Story Ramen Shop (ラーメン)
       const h = iso.tileH * 1.9;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#8c4b39', '#f5e2c4', '#e0caa6', strokeW);
       const awIso = { ...iso, originY: iso.originY - h };
       drawIsoBox(ctx, awIso, lm.gx - 0.08, lm.gy - 0.08, lm.w + 0.16, lm.d + 0.16, 10, '#b84232', '#993326', '#7d281e', 1.6);
-      // Iconic red noren curtains across doorway
       const n0 = gridToScreen(lm.gx + 0.35, lm.gy + lm.d + 0.02, iso);
       const n1 = gridToScreen(lm.gx + lm.w - 0.35, lm.gy + lm.d + 0.02, iso);
-      drawPoly(ctx, [{ x: n0.x, y: n0.y - 36 }, { x: n1.x, y: n1.y - 36 }, { x: n1.x, y: n1.y - 20 }, { x: n0.x, y: n0.y - 20 }], '#cf4d3a', INK, 1.5);
-      // Warm hanging glowing chochin lantern
+      drawPoly(ctx, [{ x: n0.x, y: n0.y - 34 }, { x: n1.x, y: n1.y - 34 }, { x: n1.x, y: n1.y - 18 }, { x: n0.x, y: n0.y - 18 }], '#cf4d3a', INK, 1.5);
       const lan = gridToScreen(lm.gx + 0.25, lm.gy + lm.d + 0.12, iso);
       ctx.fillStyle = pal.lampsOn ? '#ffde7d' : '#ff9d78';
       ctx.strokeStyle = INK;
@@ -992,50 +1323,54 @@ function drawLandmark(
     }
 
     case 'bakery': {
+      // Intimate 1-Story Pan-ya Bakery (パン屋)
       const h = iso.tileH * 1.95;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#d98a3c', '#fff7e6', '#ebd9be', strokeW);
       const awIso = { ...iso, originY: iso.originY - h };
       drawIsoBox(ctx, awIso, lm.gx - 0.06, lm.gy - 0.06, lm.w + 0.12, lm.d + 0.12, 9, '#c9742c', '#f5c782', '#ab5e1e', 1.6);
       const w0 = gridToScreen(lm.gx + 0.25, lm.gy + lm.d + 0.01, iso);
       const w1 = gridToScreen(lm.gx + lm.w - 0.25, lm.gy + lm.d + 0.01, iso);
-      drawPoly(ctx, [{ x: w0.x, y: w0.y - 34 }, { x: w1.x, y: w1.y - 34 }, { x: w1.x, y: w1.y - 8 }, { x: w0.x, y: w0.y - 8 }], pal.windowGlow, INK, 1.5);
+      drawPoly(ctx, [{ x: w0.x, y: w0.y - 32 }, { x: w1.x, y: w1.y - 32 }, { x: w1.x, y: w1.y - 8 }, { x: w0.x, y: w0.y - 8 }], pal.windowGlow, INK, 1.5);
       drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 18, `🍞 ${lm.jpSign}`);
       break;
     }
 
     case 'sento': {
-      const h = iso.tileH * 2.15;
+      // Wide Traditional Japanese Bathhouse (銭湯) with Tall Brick Chimney
+      const h = iso.tileH * 2.55;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#4c7b96', '#f2e8d5', '#dfd2bc', strokeW);
+      const roofIso = { ...iso, originY: iso.originY - h };
+      drawIsoBox(ctx, roofIso, lm.gx - 0.12, lm.gy - 0.1, lm.w + 0.24, lm.d + 0.2, 11, '#3d667d', '#315366', '#264252', 1.8);
       // Tall brick Sento chimney with rising warm steam puff!
-      const chIso = { ...iso, originY: iso.originY - h };
-      drawIsoBox(ctx, chIso, lm.gx + 0.35, lm.gy + 0.3, 0.48, 0.48, 30, '#8c614d', '#b86c52', '#99553e', 1.6);
-      const st = gridToScreen(lm.gx + 0.59, lm.gy + 0.54, chIso);
+      const chIso = { ...roofIso, originY: roofIso.originY - 11 };
+      drawIsoBox(ctx, chIso, lm.gx + 0.45, lm.gy + 0.35, 0.56, 0.56, 42, '#8c614d', '#b86c52', '#99553e', 1.6);
+      const st = gridToScreen(lm.gx + 0.73, lm.gy + 0.63, chIso);
       const ph = (timeSec * 0.7) % 1;
       ctx.save();
       ctx.globalAlpha = (1 - ph) * 0.72;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(st.x + Math.sin(timeSec * 2) * 3, st.y - 34 - ph * 18, 6 + ph * 5, 0, Math.PI * 2);
+      ctx.arc(st.x + Math.sin(timeSec * 2) * 3.5, st.y - 46 - ph * 22, 7 + ph * 6, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-      // Blue noren curtain over Sento doorway
-      const n0 = gridToScreen(lm.gx + 0.7, lm.gy + lm.d + 0.02, iso);
-      const n1 = gridToScreen(lm.gx + lm.w - 0.7, lm.gy + lm.d + 0.02, iso);
+      const n0 = gridToScreen(lm.gx + 0.9, lm.gy + lm.d + 0.02, iso);
+      const n1 = gridToScreen(lm.gx + lm.w - 0.9, lm.gy + lm.d + 0.02, iso);
       drawPoly(ctx, [{ x: n0.x, y: n0.y - 36 }, { x: n1.x, y: n1.y - 36 }, { x: n1.x, y: n1.y - 18 }, { x: n0.x, y: n0.y - 18 }], '#4c7b96', INK, 1.5);
-      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 22, `♨️ ${lm.jpSign}`);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 26, `♨️ ${lm.jpSign}`);
       break;
     }
 
     case 'konbini': {
-      const h = iso.tileH * 1.95;
+      // Wide 1-Story Konbini 24H
+      const h = iso.tileH * 2.05;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#e8e2d5', '#fbf8f1', '#ebe3d5', strokeW);
-      const stIso = { ...iso, originY: iso.originY - h + 14 };
+      const stIso = { ...iso, originY: iso.originY - h + 13 };
       drawIsoBox(ctx, stIso, lm.gx - 0.06, lm.gy - 0.06, lm.w + 0.12, lm.d + 0.12, 13, '#3c8569', '#e57b42', '#2f6f57', 1.8);
-      const g0 = gridToScreen(lm.gx + 0.25, lm.gy + lm.d + 0.01, iso);
-      const g1 = gridToScreen(lm.gx + lm.w - 0.25, lm.gy + lm.d + 0.01, iso);
+      const g0 = gridToScreen(lm.gx + 0.28, lm.gy + lm.d + 0.01, iso);
+      const g1 = gridToScreen(lm.gx + lm.w - 0.28, lm.gy + lm.d + 0.01, iso);
       drawPoly(
         ctx,
-        [{ x: g0.x, y: g0.y - h * 0.66 }, { x: g1.x, y: g1.y - h * 0.66 }, { x: g1.x, y: g1.y - 4 }, { x: g0.x, y: g0.y - 4 }],
+        [{ x: g0.x, y: g0.y - h * 0.64 }, { x: g1.x, y: g1.y - h * 0.64 }, { x: g1.x, y: g1.y - 4 }, { x: g0.x, y: g0.y - 4 }],
         pal.lampsOn ? 'rgba(255, 232, 148, 0.94)' : 'rgba(218, 242, 248, 0.88)',
         INK,
         1.8
@@ -1044,88 +1379,190 @@ function drawLandmark(
       break;
     }
 
+    case 'supermarket': {
+      // Bright 2-Story Japanese Supermarket & 100-Yen Shop (スーパー・百均)
+      const h = iso.tileH * 2.85;
+      drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#e8933c', '#fff9ee', '#ede2ce', strokeW);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 2, 1, 3, 2, pal.windowGlow, '#d97a26');
+      const awIso = { ...iso, originY: iso.originY - h };
+      drawIsoBox(ctx, awIso, lm.gx - 0.1, lm.gy - 0.1, lm.w + 0.2, lm.d + 0.2, 11, '#d97a26', '#bf6417', '#9c4e0e', 1.7);
+      // Wide glass supermarket storefront + produce baskets outside!
+      const g0 = gridToScreen(lm.gx + 0.35, lm.gy + lm.d + 0.01, iso);
+      const g1 = gridToScreen(lm.gx + lm.w - 0.35, lm.gy + lm.d + 0.01, iso);
+      drawPoly(
+        ctx,
+        [{ x: g0.x, y: g0.y - 31 }, { x: g1.x, y: g1.y - 31 }, { x: g1.x, y: g1.y - 3 }, { x: g0.x, y: g0.y - 3 }],
+        pal.lampsOn ? 'rgba(255, 232, 152, 0.94)' : '#e6f7e1',
+        INK,
+        1.7
+      );
+      // Colorful fruit & veggie crates on left front
+      drawIsoBox(ctx, iso, lm.gx + 0.18, lm.gy + lm.d + 0.06, 0.55, 0.35, 11, '#79b85c', '#c99352', '#a8763b', 1.3);
+      drawIsoBox(ctx, iso, lm.gx + 0.82, lm.gy + lm.d + 0.06, 0.55, 0.35, 11, '#e86852', '#c99352', '#a8763b', 1.3);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 24, `🛒 ${lm.jpSign}`);
+      break;
+    }
+
+    case 'electronics': {
+      // Modern 2-Story Japanese Electronics Store (電気屋)
+      const h = iso.tileH * 3.0;
+      drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#2f65a6', '#f2f7fc', '#dce6f2', strokeW);
+      drawMultiStoryFacade(
+        ctx,
+        iso,
+        lm.gx,
+        lm.gy,
+        lm.w,
+        lm.d,
+        h,
+        2,
+        1,
+        3,
+        2,
+        pal.lampsOn ? 'rgba(130, 224, 255, 0.92)' : '#b8e2f5',
+        '#2f65a6'
+      );
+      const topIso = { ...iso, originY: iso.originY - h };
+      drawIsoBox(ctx, topIso, lm.gx - 0.08, lm.gy - 0.08, lm.w + 0.16, lm.d + 0.16, 12, '#24528a', '#1c406e', '#153154', 1.7);
+      // Glowing cyan showroom window & neon accent strip
+      const w0 = gridToScreen(lm.gx + 0.35, lm.gy + lm.d + 0.01, iso);
+      const w1 = gridToScreen(lm.gx + lm.w - 0.35, lm.gy + lm.d + 0.01, iso);
+      drawPoly(
+        ctx,
+        [{ x: w0.x, y: w0.y - 32 }, { x: w1.x, y: w1.y - 32 }, { x: w1.x, y: w1.y - 4 }, { x: w0.x, y: w0.y - 4 }],
+        pal.lampsOn ? 'rgba(154, 232, 255, 0.95)' : '#cbeeff',
+        INK,
+        1.7
+      );
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 24, `📱 ${lm.jpSign}`);
+      break;
+    }
+
+    case 'bikeshop': {
+      // Fresh 2-Story Neighborhood Bicycle & Sports Shop (自転車屋)
+      const h = iso.tileH * 2.75;
+      drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#468a62', '#f7faf2', '#e1ebd9', strokeW);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 2, 1, 2, 2, pal.windowGlow, '#397351');
+      const awIso = { ...iso, originY: iso.originY - h };
+      drawIsoBox(ctx, awIso, lm.gx - 0.08, lm.gy - 0.08, lm.w + 0.16, lm.d + 0.16, 10, '#397351', '#2c5c40', '#214731', 1.6);
+      const w0 = gridToScreen(lm.gx + 0.35, lm.gy + lm.d + 0.01, iso);
+      const w1 = gridToScreen(lm.gx + lm.w - 0.35, lm.gy + lm.d + 0.01, iso);
+      drawPoly(ctx, [{ x: w0.x, y: w0.y - 30 }, { x: w1.x, y: w1.y - 30 }, { x: w1.x, y: w1.y - 5 }, { x: w0.x, y: w0.y - 5 }], pal.windowGlow, INK, 1.6);
+      // Display bicycle wheels right by the entrance
+      const bp = gridToScreen(lm.gx + lm.w + 0.18, lm.gy + 1.2, iso);
+      ctx.strokeStyle = '#d95b42';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(bp.x - 5, bp.y - 5, 4.5, 0, Math.PI * 2);
+      ctx.arc(bp.x + 6, bp.y - 5, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 22, `🚲 ${lm.jpSign}`);
+      break;
+    }
+
     case 'warehouse': {
-      const h = iso.tileH * 2.15;
+      // Wide Industrial Logistics Warehouse (物流倉庫)
+      const h = iso.tileH * 2.85;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#8c99a6', '#d8cfc4', '#bfb5a8', strokeW);
-      const s0 = gridToScreen(lm.gx + lm.w + 0.01, lm.gy + 0.35, iso);
-      const s1 = gridToScreen(lm.gx + lm.w + 0.01, lm.gy + lm.d - 0.35, iso);
-      drawPoly(ctx, [{ x: s0.x, y: s0.y - h * 0.65 }, { x: s1.x, y: s1.y - h * 0.65 }, s1, s0], '#a5aeb8', INK, 1.6);
-      drawIsoBox(ctx, iso, lm.gx + lm.w + 0.08, lm.gy + 0.15, 0.45, 0.45, 14, '#d8aa72', '#bd8c55', '#a67642', 1.5);
-      drawIsoBox(ctx, iso, lm.gx + lm.w + 0.12, lm.gy + 0.68, 0.42, 0.42, 11, '#cf5946', '#b34332', '#943526', 1.5);
-      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 16, `📦 ${lm.jpSign}`);
+      const roofIso = { ...iso, originY: iso.originY - h };
+      drawIsoBox(ctx, roofIso, lm.gx - 0.08, lm.gy - 0.08, lm.w + 0.16, lm.d + 0.16, 8, '#738290', '#606f7d', '#4f5d6b', 1.7);
+      // Twin front loading rolling shutters
+      [0.45, 2.45].forEach((off) => {
+        const b0 = gridToScreen(lm.gx + off, lm.gy + lm.d + 0.01, iso);
+        const b1 = gridToScreen(lm.gx + off + 1.55, lm.gy + lm.d + 0.01, iso);
+        drawPoly(ctx, [{ x: b0.x, y: b0.y - h * 0.56 }, { x: b1.x, y: b1.y - h * 0.56 }, b1, b0], '#a5aeb8', INK, 1.5);
+      });
+      // Side loading dock & stacked shipping crates
+      const s0 = gridToScreen(lm.gx + lm.w + 0.01, lm.gy + 0.4, iso);
+      const s1 = gridToScreen(lm.gx + lm.w + 0.01, lm.gy + lm.d - 0.4, iso);
+      drawPoly(ctx, [{ x: s0.x, y: s0.y - h * 0.58 }, { x: s1.x, y: s1.y - h * 0.58 }, s1, s0], '#9ea8b3', INK, 1.6);
+      drawIsoBox(ctx, iso, lm.gx + lm.w + 0.12, lm.gy + 0.25, 0.5, 0.5, 15, '#d8aa72', '#bd8c55', '#a67642', 1.5);
+      drawIsoBox(ctx, iso, lm.gx + lm.w + 0.16, lm.gy + 0.88, 0.46, 0.46, 12, '#cf5946', '#b34332', '#943526', 1.5);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 22, `📦 ${lm.jpSign}`);
       break;
     }
 
     case 'cafe': {
-      const h = iso.tileH * 1.95;
+      // Cozy 2-Story Kissa Cafe (喫茶店 · 2 Lantai)
+      const h = iso.tileH * 2.65;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#b86145', '#f3dfc4', '#e0c7a4', strokeW);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 2, 1, 2, 2, pal.windowGlow, '#b86145');
       const awIso = { ...iso, originY: iso.originY - h };
       drawIsoBox(ctx, awIso, lm.gx - 0.08, lm.gy - 0.08, lm.w + 0.16, lm.d + 0.16, 10, '#c95c3c', '#b34a2d', '#943a20', 1.8);
       const w0 = gridToScreen(lm.gx + 0.35, lm.gy + lm.d + 0.01, iso);
       const w1 = gridToScreen(lm.gx + lm.w - 0.35, lm.gy + lm.d + 0.01, iso);
-      drawPoly(ctx, [{ x: w0.x, y: w0.y - 36 }, { x: w1.x, y: w1.y - 36 }, { x: w1.x, y: w1.y - 10 }, { x: w0.x, y: w0.y - 10 }], pal.windowGlow, INK, 1.6);
-      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 20, `☕ ${lm.jpSign}`);
+      drawPoly(ctx, [{ x: w0.x, y: w0.y - 30 }, { x: w1.x, y: w1.y - 30 }, { x: w1.x, y: w1.y - 7 }, { x: w0.x, y: w0.y - 7 }], pal.windowGlow, INK, 1.6);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso), -h - 22, `☕ ${lm.jpSign}`);
       break;
     }
 
     case 'clinic': {
-      const h = iso.tileH * 1.9;
+      // Clean 2-Story Medical Clinic & Pharmacy (クリニック · 2 Lantai)
+      const h = iso.tileH * 2.95;
       drawIsoBox(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, '#78a691', '#f7faf5', '#e4ede4', strokeW);
-      const w0 = gridToScreen(lm.gx + 0.3, lm.gy + lm.d + 0.01, iso);
-      const w1 = gridToScreen(lm.gx + lm.w - 0.3, lm.gy + lm.d + 0.01, iso);
-      drawPoly(ctx, [{ x: w0.x, y: w0.y - 36 }, { x: w1.x, y: w1.y - 36 }, { x: w1.x, y: w1.y - 8 }, { x: w0.x, y: w0.y - 8 }], pal.windowGlow, INK, 1.5);
+      drawMultiStoryFacade(ctx, iso, lm.gx, lm.gy, lm.w, lm.d, h, 2, 1, 3, 2, pal.windowGlow, '#78a691');
+      const w0 = gridToScreen(lm.gx + 0.35, lm.gy + lm.d + 0.01, iso);
+      const w1 = gridToScreen(lm.gx + lm.w - 0.35, lm.gy + lm.d + 0.01, iso);
+      drawPoly(ctx, [{ x: w0.x, y: w0.y - 30 }, { x: w1.x, y: w1.y - 30 }, { x: w1.x, y: w1.y - 6 }, { x: w0.x, y: w0.y - 6 }], pal.windowGlow, INK, 1.5);
       const cPt = gridToScreen(lm.gx + lm.w * 0.5, lm.gy + lm.d * 0.5, iso);
       ctx.fillStyle = '#d85b4a';
-      ctx.fillRect(cPt.x - 4, cPt.y - h - 4, 8, 22);
-      ctx.fillRect(cPt.x - 11, cPt.y - h + 3, 22, 8);
-      drawSignBadge(ctx, cPt, -h - 20, `🏥 ${lm.jpSign}`);
+      ctx.fillRect(cPt.x - 4, cPt.y - h - 6, 8, 22);
+      ctx.fillRect(cPt.x - 11, cPt.y - h + 1, 22, 8);
+      drawSignBadge(ctx, cPt, -h - 24, `🏥 ${lm.jpSign}`);
       break;
     }
 
     case 'park': {
-      const tL = gridToScreen(lm.gx + 0.3, lm.gy + 0.5, iso);
-      const tR = gridToScreen(lm.gx + 1.5, lm.gy + 0.5, iso);
-      const th = 54;
+      // Grand Sakura Park with Torii Gate & Twin Blooming Sakura Trees
+      const tL = gridToScreen(lm.gx + 0.5, lm.gy + 0.6, iso);
+      const tR = gridToScreen(lm.gx + 2.0, lm.gy + 0.6, iso);
+      const th = 56;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2;
       ctx.fillStyle = '#cf4d3a';
-      ctx.fillRect(tL.x - 4, tL.y - th, 8, th);
-      ctx.strokeRect(tL.x - 4, tL.y - th, 8, th);
-      ctx.fillRect(tR.x - 4, tR.y - th, 8, th);
-      ctx.strokeRect(tR.x - 4, tR.y - th, 8, th);
+      ctx.fillRect(tL.x - 4.5, tL.y - th, 9, th);
+      ctx.strokeRect(tL.x - 4.5, tL.y - th, 9, th);
+      ctx.fillRect(tR.x - 4.5, tR.y - th, 9, th);
+      ctx.strokeRect(tR.x - 4.5, tR.y - th, 9, th);
       drawPoly(
         ctx,
-        [{ x: tL.x - 13, y: tL.y - th - 6 }, { x: tR.x + 13, y: tR.y - th - 6 }, { x: tR.x + 10, y: tR.y - th + 3 }, { x: tL.x - 10, y: tL.y - th + 3 }],
+        [{ x: tL.x - 15, y: tL.y - th - 6 }, { x: tR.x + 15, y: tR.y - th - 6 }, { x: tR.x + 11, y: tR.y - th + 3 }, { x: tL.x - 11, y: tL.y - th + 3 }],
         '#cf4d3a',
         INK,
         2
       );
       drawPoly(
         ctx,
-        [{ x: tL.x - 6, y: tL.y - th + 10 }, { x: tR.x + 6, y: tR.y - th + 10 }, { x: tR.x + 6, y: tR.y - th + 15 }, { x: tL.x - 6, y: tL.y - th + 15 }],
+        [{ x: tL.x - 7, y: tL.y - th + 10 }, { x: tR.x + 7, y: tR.y - th + 10 }, { x: tR.x + 7, y: tR.y - th + 15 }, { x: tL.x - 7, y: tL.y - th + 15 }],
         '#cf4d3a',
         INK,
         1.6
       );
 
-      const tr = gridToScreen(lm.gx + 1.2, lm.gy + 1.5, iso);
-      const sway = Math.sin(timeSec * 1.8) * 2.5;
-      ctx.fillStyle = '#7c533a';
-      ctx.fillRect(tr.x - 5.5, tr.y - 46, 11, 46);
-      ctx.strokeRect(tr.x - 5.5, tr.y - 46, 11, 46);
+      // Twin blooming Sakura trees across the expanded park
       [
-        { dx: -18 + sway, dy: -50, r: 19, c: '#f7b7c6' },
-        { dx: 17 + sway, dy: -52, r: 20, c: '#f3a4b8' },
-        { dx: 0 + sway, dy: -66, r: 23, c: '#fad0da' },
-      ].forEach((pf) => {
-        ctx.fillStyle = pf.c;
-        ctx.beginPath();
-        ctx.arc(tr.x + pf.dx, tr.y + pf.dy, pf.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        { ox: 1.7, oy: 2.1, phase: 0 },
+        { ox: 3.7, oy: 1.6, phase: 1.5 },
+      ].forEach((tree) => {
+        const tr = gridToScreen(lm.gx + tree.ox, lm.gy + tree.oy, iso);
+        const sway = Math.sin(timeSec * 1.8 + tree.phase) * 2.5;
+        ctx.fillStyle = '#7c533a';
+        ctx.fillRect(tr.x - 5.5, tr.y - 46, 11, 46);
+        ctx.strokeRect(tr.x - 5.5, tr.y - 46, 11, 46);
+        [
+          { dx: -18 + sway, dy: -50, r: 19, c: '#f7b7c6' },
+          { dx: 17 + sway, dy: -52, r: 20, c: '#f3a4b8' },
+          { dx: 0 + sway, dy: -66, r: 23, c: '#fad0da' },
+        ].forEach((pf) => {
+          ctx.fillStyle = pf.c;
+          ctx.beginPath();
+          ctx.arc(tr.x + pf.dx, tr.y + pf.dy, pf.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
       });
 
-      drawSignBadge(ctx, gridToScreen(lm.gx + 1.1, lm.gy + 1.0, iso), -88, `🌸 ${lm.jpSign}`);
+      drawSignBadge(ctx, gridToScreen(lm.gx + lm.w * 0.45, lm.gy + lm.d * 0.45, iso), -92, `🌸 ${lm.jpSign}`);
       break;
     }
 

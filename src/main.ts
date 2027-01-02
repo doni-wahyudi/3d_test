@@ -3,7 +3,7 @@ import type { GameState } from './types/game';
 import { ROOM_OBJECTS } from './packs/jp/scenarios';
 import { BUILDING_INTERIORS, type BuildingInteriorId } from './packs/jp/interiors';
 import { isTownTileBlocked, TOWN_H, TOWN_LANDMARKS, TOWN_W } from './packs/jp/townMap';
-import { clampWalkable, getIsoOrigin, screenToGrid } from './engine/isoMath';
+import { clampWalkable, getIsoOrigin, gridToScreen, screenToGrid } from './engine/isoMath';
 import { findGridPath, type GridPoint } from './engine/pathfinding';
 import { renderRoomScene, type PlayerVisual } from './engine/roomRenderer';
 import { renderBuildingInterior } from './engine/interiorRenderer';
@@ -42,13 +42,39 @@ let nearId: string | null = null;
 let stepSoundCooldown = 0;
 let sceneFadeAlpha = 0;
 
+interface FloatingFeedback {
+  text: string;
+  color: string;
+  x: number;
+  y: number;
+  age: number;
+  duration: number;
+}
+const floatingFeedbacks: FloatingFeedback[] = [];
+
+function spawnFloatingFeedback(text: string, color = '#2f6f57'): void {
+  const iso =
+    state.location === 'town'
+      ? getTownIsoOrigin(window.innerWidth, window.innerHeight, camGx, camGy)
+      : getIsoOrigin(window.innerWidth, window.innerHeight);
+  const pos = gridToScreen(player.gx, player.gy, iso);
+  floatingFeedbacks.push({
+    text,
+    color,
+    x: pos.x + (Math.random() - 0.5) * 20,
+    y: pos.y - 72 - floatingFeedbacks.length * 16,
+    age: 0,
+    duration: 2.1,
+  });
+}
+
 const keysPressed = new Set<string>();
 
 function isBuildingInterior(loc: GameState['location']): loc is BuildingInteriorId {
   return loc in BUILDING_INTERIORS;
 }
 
-function enterTown(spawnX = 3.2, spawnY = 6.2, bubble?: string): void {
+function enterTown(spawnX = 4.1, spawnY = 8.2, bubble?: string): void {
   cozyAudio.playTap();
   state.location = 'town';
   canvas.setAttribute('aria-label', 'Peta kota Tokyo 2.5D isometrik yang dapat dieksplorasi');
@@ -114,7 +140,7 @@ function exitCurrentBuildingToTown(): void {
     const def = BUILDING_INTERIORS[state.location];
     enterTown(def.exitTownX, def.exitTownY, `Keluar dari ${def.name}`);
   } else {
-    enterTown(3.2, 6.2);
+    enterTown(4.1, 8.2);
   }
 }
 
@@ -137,7 +163,7 @@ function openRoomInteraction(objId: string): void {
       ui.openModal({ type: 'board' });
       break;
     case 'door':
-      enterTown(3.2, 6.2);
+      enterTown(4.1, 8.2);
       break;
   }
 }
@@ -172,6 +198,9 @@ const ui = new GameUI(uiLayer, state, {
     player.bubbleText = text;
     player.bubbleTimer = 3.2;
   },
+  onFloat: (text: string, color?: string) => {
+    spawnFloatingFeedback(text, color);
+  },
   onStateReplaced: (newState: GameState) => {
     state = newState;
     state.location = 'room';
@@ -187,14 +216,27 @@ const ui = new GameUI(uiLayer, state, {
     ui.setStateRef(state);
   },
   onQuickWalkTo: (objId: string) => {
+    if (objId.startsWith('room_')) {
+      const targetId = objId.slice(5);
+      if (state.location !== 'room') {
+        enterRoom();
+      }
+      const obj = ROOM_OBJECTS.find((o) => o.id === targetId);
+      if (!obj) return;
+      player.targetGx = obj.interactX;
+      player.targetGy = obj.interactY;
+      pendingInteractId = obj.id;
+      return;
+    }
+
     if (objId.startsWith('town_')) {
       if (state.location === 'room') {
-        if (objId === 'town_apt') {
+        if (objId === 'town_apartment') {
           player.bubbleText = 'Sudah di dalam Kamar 1K 🏠';
           player.bubbleTimer = 2.4;
           return;
         }
-        enterTown(3.2, 6.2, 'Berjalan menuju tujuan di peta... 🗺️');
+        enterTown(4.1, 8.2, 'Berjalan menuju tujuan di peta... 🗺️');
       } else if (isBuildingInterior(state.location)) {
         const curId = state.location;
         if (objId === `town_${curId}`) {
@@ -261,7 +303,7 @@ resizeCanvas();
 
 function findRoomObjectAtGrid(gx: number, gy: number): string | null {
   for (const obj of ROOM_OBJECTS) {
-    const pad = 0.45;
+    const pad = obj.id === 'board' || obj.id === 'door' ? 0.6 : 0.45;
     if (
       gx >= obj.gridX - pad &&
       gx <= obj.gridX + obj.width + pad &&
@@ -274,13 +316,37 @@ function findRoomObjectAtGrid(gx: number, gy: number): string | null {
   return null;
 }
 
+/** Checks floor plane + elevated 2.5D wall/furniture projections (corkboard, door, desk, etc.) */
+function findRoomObjectAtScreen(sx: number, sy: number, iso: ReturnType<typeof getIsoOrigin>): string | null {
+  for (const dy of [0, 38, 76, 112]) {
+    const { gx, gy } = screenToGrid(sx, sy + dy, iso);
+    const hit = findRoomObjectAtGrid(gx, gy);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function findBuildingObjectAtGrid(id: BuildingInteriorId, gx: number, gy: number): string | null {
   const def = BUILDING_INTERIORS[id];
   for (const obj of def.objects) {
-    const pad = 0.45;
+    const pad = 0.48;
     if (gx >= obj.gx - pad && gx <= obj.gx + obj.w + pad && gy >= obj.gy - pad && gy <= obj.gy + obj.d + pad) {
       return obj.id;
     }
+  }
+  return null;
+}
+
+function findBuildingObjectAtScreen(
+  id: BuildingInteriorId,
+  sx: number,
+  sy: number,
+  iso: ReturnType<typeof getIsoOrigin>
+): string | null {
+  for (const dy of [0, 34, 68]) {
+    const { gx, gy } = screenToGrid(sx, sy + dy, iso);
+    const hit = findBuildingObjectAtGrid(id, gx, gy);
+    if (hit) return hit;
   }
   return null;
 }
@@ -291,6 +357,19 @@ function findTownLandmarkAtGrid(gx: number, gy: number): string | null {
     if (gx >= lm.gx - pad && gx <= lm.gx + lm.w + pad && gy >= lm.gy - pad && gy <= lm.gy + lm.d + pad) {
       return lm.id;
     }
+  }
+  return null;
+}
+
+function findTownLandmarkAtScreen(
+  sx: number,
+  sy: number,
+  iso: ReturnType<typeof getTownIsoOrigin>
+): string | null {
+  for (const dy of [0, 44, 88, 132]) {
+    const { gx, gy } = screenToGrid(sx, sy + dy, iso);
+    const hit = findTownLandmarkAtGrid(gx, gy);
+    if (hit) return hit;
   }
   return null;
 }
@@ -342,16 +421,13 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (state.location === 'room') {
     const iso = getIsoOrigin(window.innerWidth, window.innerHeight);
-    const { gx, gy } = screenToGrid(e.clientX, e.clientY, iso);
-    hoveredId = findRoomObjectAtGrid(gx, gy);
+    hoveredId = findRoomObjectAtScreen(e.clientX, e.clientY, iso);
   } else if (isBuildingInterior(state.location)) {
     const iso = getIsoOrigin(window.innerWidth, window.innerHeight);
-    const { gx, gy } = screenToGrid(e.clientX, e.clientY, iso);
-    hoveredId = findBuildingObjectAtGrid(state.location, gx, gy);
+    hoveredId = findBuildingObjectAtScreen(state.location, e.clientX, e.clientY, iso);
   } else {
     const iso = getTownIsoOrigin(window.innerWidth, window.innerHeight, camGx, camGy);
-    const { gx, gy } = screenToGrid(e.clientX, e.clientY, iso);
-    hoveredId = findTownLandmarkAtGrid(gx, gy);
+    hoveredId = findTownLandmarkAtScreen(e.clientX, e.clientY, iso);
   }
 });
 
@@ -362,7 +438,7 @@ canvas.addEventListener('pointerdown', (e) => {
     const iso = getIsoOrigin(window.innerWidth, window.innerHeight);
     const { gx, gy } = screenToGrid(e.clientX, e.clientY, iso);
 
-    const clickedObjId = findRoomObjectAtGrid(gx, gy);
+    const clickedObjId = findRoomObjectAtScreen(e.clientX, e.clientY, iso);
     if (clickedObjId) {
       const obj = ROOM_OBJECTS.find((o) => o.id === clickedObjId)!;
       cozyAudio.playTap();
@@ -385,7 +461,7 @@ canvas.addEventListener('pointerdown', (e) => {
     const iso = getIsoOrigin(window.innerWidth, window.innerHeight);
     const { gx, gy } = screenToGrid(e.clientX, e.clientY, iso);
     const def = BUILDING_INTERIORS[state.location];
-    const clickedObjId = findBuildingObjectAtGrid(state.location, gx, gy);
+    const clickedObjId = findBuildingObjectAtScreen(state.location, e.clientX, e.clientY, iso);
     if (clickedObjId) {
       const obj = def.objects.find((o) => o.id === clickedObjId)!;
       cozyAudio.playTap();
@@ -407,7 +483,7 @@ canvas.addEventListener('pointerdown', (e) => {
   // Expanded Town click-to-walk with A*
   const iso = getTownIsoOrigin(window.innerWidth, window.innerHeight, camGx, camGy);
   const { gx, gy } = screenToGrid(e.clientX, e.clientY, iso);
-  const clickedLmId = findTownLandmarkAtGrid(gx, gy);
+  const clickedLmId = findTownLandmarkAtScreen(e.clientX, e.clientY, iso);
   if (clickedLmId) {
     const lm = TOWN_LANDMARKS.find((l) => l.id === clickedLmId)!;
     cozyAudio.playTap();
@@ -476,7 +552,12 @@ function tick(now: number): void {
       moveY -= 1;
     }
 
-    const speed = state.location === 'town' ? 3.8 : 2.9;
+    const baseTownSpeed = state.gadgetsUnlocked.includes('mamachari')
+      ? 5.5
+      : state.gadgetsUnlocked.includes('sneakers')
+        ? 4.55
+        : 3.8;
+    const speed = state.location === 'town' ? baseTownSpeed : 2.9;
 
     if (moveX !== 0 || moveY !== 0) {
       const len = Math.hypot(moveX, moveY);
@@ -604,6 +685,37 @@ function tick(now: number): void {
       nearId,
       now / 1000
     );
+  }
+
+  if (floatingFeedbacks.length > 0) {
+    ctx.save();
+    ctx.font = '900 13.5px "Nunito", "Quicksand", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = floatingFeedbacks.length - 1; i >= 0; i--) {
+      const f = floatingFeedbacks[i];
+      f.age += dt;
+      if (f.age >= f.duration) {
+        floatingFeedbacks.splice(i, 1);
+        continue;
+      }
+      const progress = f.age / f.duration;
+      const alpha = progress < 0.7 ? 1 : Math.max(0, 1 - (progress - 0.7) / 0.3);
+      const drawY = f.y - progress * 46;
+      const w = Math.max(88, ctx.measureText(f.text).width + 24);
+      const h = 28;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#fffdf6';
+      ctx.strokeStyle = '#4a2e20';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(f.x - w / 2, drawY - h / 2, w, h, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, drawY + 0.5);
+    }
+    ctx.restore();
   }
 
   if (sceneFadeAlpha > 0) {

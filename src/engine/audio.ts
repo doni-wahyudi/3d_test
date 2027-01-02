@@ -168,6 +168,41 @@ class CozyAudio {
     osc.start();
     osc.stop(ctx.currentTime + 0.19);
   }
+
+  /**
+   * Speaks Japanese text aloud using the browser's native Web Speech API (ja-JP).
+   * Falls back safely without throwing if unsupported in headless/offline browsers.
+   */
+  public speakJapanese(rawText: string): boolean {
+    if (!this.enabled) return false;
+    const clean = rawText
+      .replace(/[「」『』（）()[\]💡🔊✨🔥]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) return false;
+    try {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        this.playTap();
+        return false;
+      }
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = 'ja-JP';
+      utter.rate = 0.88;
+      utter.pitch = 1.02;
+      const voices = synth.getVoices?.() ?? [];
+      const jpVoice =
+        voices.find((v) => v.lang.toLowerCase() === 'ja-jp') ??
+        voices.find((v) => v.lang.toLowerCase().startsWith('ja'));
+      if (jpVoice) utter.voice = jpVoice;
+      synth.speak(utter);
+      return true;
+    } catch {
+      this.playTap();
+      return false;
+    }
+  }
 }
 
 export const cozyAudio = new CozyAudio();

@@ -36,25 +36,25 @@ Di Hari 1, pemain memilih jalan hidup awal Raka (dan tetap bisa berpindah jalur 
 
 ---
 
-## 3. Profil Lengkap 7 NPC Berkarakter (4 NPC dengan Skor Relasi Penuh)
+## 3. Profil Lengkap 9 NPC Berkarakter (6 NPC dengan Skor Relasi Penuh!)
 
 | NPC | Peran & Lokasi | Kepribadian & Peran Cerita | Mekanik Relasi / Manfaat |
 | :--- | :--- | :--- | :--- |
 | **🧑🏻 Kenji** | Tetangga Kamar 202 · sering nongkrong di **Taman Sakura (`さくら公園`)** | Ramah, santai, sahabat pertama Raka di Jepang. Mengajari pilah sampah (`燃えるゴミ`), rahasia **diskon malam Konbini (`割引`)**, dan mengajak ke Festival Lentera | **Bond Kenji (`0–100`)** — memulihkan Mental, syarat *Secret Ending* (`≥45`) |
 | **👨🏻 Senpai Sato** | Kepala Gudang · di dalam **Gudang Logistik (`物流倉庫`)** | Awalnya tegas dan sibuk, tetapi sangat menghargai pekerja yang teliti, jujur saat ada kesalahan (`確認`), dan konsisten menjaga streak kerja | **Bond Mentor (Jalur Pekerja)** — evaluasi shift, Event Hari 10 & 11, syarat *Ending Bintang Karier* (`≥65`) |
-| **👩🏻 Ibu Tanaka** | Pemilik Kafe · di dalam **Kafe Kissa (`喫茶店`)** | Hangat, menyukai desain rapi (`丁寧`), menjadi klien lokal pertama Raka dan jembatan ke pemilik Toko Buku Aoyama | **Bond Mentor (Jalur Freelance)** — menyajikan kopi hangat (`¥350`), Event Hari 10 & 11, syarat *Ending Bintang Karier* (`≥65`) |
-| **❤️ Ibu (Indonesia)** | Keluarga di kampung halaman · lewat **Ponsel** | Sumber kekuatan emosional Raka. Mengirim pesan penyemangat, terharu saat menerima `仕送り`, dan menulis surat refleksi di Hari 14 | **Bond Ibu (`0–100`)** — telepon harian (`+18 Mental`), kirim uang (`¥3.000`), syarat *Secret Ending* |
-| **👵🏻 Obaachan Hana** | Nenek warga senior · di **Coin Laundry (`コインランドリー`)** & **Taman** | Keibuan, panitia Festival Lentera Sakura, suka berbagi permen yuzu; simbol penerimaan komunitas lokal terhadap perantau | **Bond Obaachan Hana (`0–100`, Baru v0.7!)** — obrolan hangat di Coin Laundry, Event Hari 9 & Hari 12 (Festival Lentera) |
-| **👩🏻‍💼 Aoi-san** | Staf Kependudukan · di **Balai Kota (`さくら区役所`)** & **Taman** *(Baru v0.7)* | Sabar menghadapi warga asing baru, membantu pendaftaran domisili & kartu asuransi, dan memberi tips menabung (`貯金`) saat bertemu di taman | Membuka **Domisili (`住民票`)**, **Tunjangan Adaptasi (`+¥2.000`)**, **Kartu Asuransi (`保険証`)**, & *encounter* Taman #3 |
+| **👩🏻 Ibu Tanaka** | Pemilik Kafe · di dalam **Kafe Kissa (`喫茶店`)** | Hangat, menyukai desain rapi (`丁寧`), menjadi klien lokal pertama Raka dan jembatan ke pemilik Toko Buku Aoyama | **Bond Mentor (Jalur Freelance)** — 3 menu kafe hangat, Event Hari 10 & 11, syarat *Ending Bintang Karier* (`≥65`) |
+| **❤️ Ibu (Indonesia)** | Keluarga di kampung halaman · lewat **Ponsel** | Sumber kekuatan emosional Raka. Mengirim pesan penyemangat, terharu saat menerima `仕送り`, dan menulis surat refleksi di Hari 14 | **Bond Ibu (`0–100`)** — telepon harian (`+18 Mental`), kirim uang (`¥3.000`), syarat *Impian Keluarga* & *Secret Ending* |
+| **👵🏻 Obaachan Hana** | Nenek warga senior · di **Coin Laundry (`コインランドリー`)** & **Taman** | Keibuan, panitia Festival Lentera Sakura, suka berbagi permen yuzu; simbol penerimaan komunitas lokal terhadap perantau | **Bond Obaachan Hana (`0–100`)** — obrolan hangat di Coin Laundry, Event Hari 9 & Hari 12 (Festival Lentera) |
+| **🇮🇩 Mas Dimas** *(Baru v0.13!)* | Senior Perantau Indonesia (3 tahun di Tokyo) · di **Menara Perkantoran Sakura (`さくらオフィス`)**, **Taman**, & **Ponsel** | Kakak senior hangat asal Bandung yang paham pahit-manis *culture shock*, rindu rendang, sopan santun `敬語`, dan urusan perpanjangan visa (`ビザ更新`) | **Bond Mas Dimas (`0–100`, Baru v0.13!)** — *Side-Story* Menara Perkantoran, Encounter Taman #4, & chat ponsel interaktif |
+| **👩🏻‍🎨 Rina** *(Baru v0.13!)* | Mahasiswi Desain & Pengunjung Tetap **Butik Pakaian (`洋服店`)** · **Taman** · **Ponsel** | Ceria, estetik, suka menggambar sketsa Jembatan Merah Sakura; mengajari Raka beda bahasa sopan (`敬語`) vs. bahasa santai sesama anak muda (`タメ口`) | **Bond Rina (`0–100`, Baru v0.13!)** — *Side-Story* Butik Pakaian, Encounter Taman #5 (Sketsa Jembatan), & chat ponsel interaktif |
+| **👩🏻‍💼 Aoi-san** | Staf Kependudukan · di **Balai Kota (`さくら区役所`)** & **Taman** | Sabar menghadapi warga asing baru, membantu pendaftaran domisili & kartu asuransi, dan memberi tips menabung (`貯金`) saat bertemu di taman | Membuka **Domisili (`住民票`)**, **Tunjangan Adaptasi (`+¥2.000`)**, **Kartu Asuransi (`保険証`)**, & *encounter* Taman #3 |
 | **👮🏻 Pak Ekiin** | Petugas Stasiun · di dalam **Stasiun Sakura (`さくら駅`)** | Sigap, sopan, selalu siap menunjuk arah `出口` (Pintu Keluar) dan menjelaskan penggunaan Kartu IC | Membantu adaptasi transportasi umum, hadir di Event Hari 6 (*Pengalaman Pertama di Stasiun*) |
-
-*Selain 7 NPC bernama di atas, lingkungan kota juga dihuni oleh **Kasir Konbini**, **Dokter Klinik Sakura**, **3 warga pejalan kaki lokal**, dan **Kucing Oren Jalanan**.*
 
 ---
 
-## 4. Kronologi Lengkap 15 Event Cerita Harian (Bab 1: Hari 1–14)
+## 4. Kronologi Cerita Bab 1: 15 Event Harian + 5 Side-Story Lokasi (*20 Event Interaktif!*)
 
-Kini **hampir setiap hari Bab 1** memiliki momen cerita emosional yang mengalir mulus dan tercatat otomatis ke **Buku Harian Raka (`日記`)**:
+### 4.1 15 Event Cerita Pagi Terjadwal (Hari 2–14)
 
 | Hari | Judul Event | Tokoh / Pemicu | Kosakata Kunci | Ringkasan Konflik & Pilihan Pemain |
 | :---: | :--- | :--- | :--- | :--- |
@@ -63,41 +63,36 @@ Kini **hampir setiap hari Bab 1** memiliki momen cerita emosional yang mengalir 
 | **4** | **Surat Panggilan Balai Kota** | Amplop Kotak Pos | `区役所` · `住民票` · `保険証` | Menerima surat resmi wajib lapor alamat & asuransi kesehatan; membuka misi Balai Kota. |
 | **5** | **Hujan Deras & Rindu Rumah** | Hari Hujan Pertama | `大丈夫ですか？` | Jendela basah memicu *homesick* berat. *Video call* Ibu untuk pulih atau ubah rindu jadi semangat belajar. |
 | **6** | **Pengalaman Pertama di Stasiun** | Pak Ekiin (Stasiun) | `電車` · `乗り換え` · `出口` | Bingung di stasiun ramai; belajar papan kuning pintu keluar dan berani bertanya ke petugas. |
-| **7** | **Rahasia Stiker Kuning Malam** *(Baru v0.7)* | Kenji (Menjelang Sewa 1) | `割引` · `自炊` · `卵` | Menjelang jatuh tempo sewa minggu pertama, Kenji membocorkan rahasia **Diskon Malam Konbini (`割引 -30%`)** & tips masak sendiri (`自炊`)! |
+| **7** | **Rahasia Stiker Kuning Malam** | Kenji (Menjelang Sewa 1) | `割引` · `自炊` · `卵` | Menjelang jatuh tempo sewa minggu pertama, Kenji membocorkan rahasia **Diskon Malam Konbini (`割引 -30%`)** & tips masak sendiri (`自炊`)! |
 | **8** | **Sewa Pertama Lunas & Kirim Kabar** | Evaluasi Minggu 1 | `仕送り` | Sewa minggu pertama beres! Pilih kirim `¥3.000` pertama ke Ibu atau simpan dulu untuk dana darurat. |
 | **9** | **Baju Basah & Obrolan Coin Laundry** | Obaachan Hana | `洗濯` · `乾燥` | Hujan membuat baju tak kering; di Coin Laundry, Raka sadar mulai lancar memahami warga lokal. |
-| **10** | **Salah Kirim & Tanggung Jawab Tim** *(Pekerja · Baru v0.7)* | Senpai Sato | `確認` · `申し訳ありません` | Rekan pemagang hampir salah menaruh paket dingin; pilih berani mengingatkan dengan sopan (`確認`) atau membantu mengecek ulang diam-diam. |
-| **10** | **Revisi Larut Malam & Negosiasi** *(Freelance · Baru v0.7)* | Klien Lokal | `見積もり` · `修正お願いします` | Klien minta tambahan desain di luar *brief* awal; belajar mengajukan `見積もり` (biaya tambahan sopan) atau kerjakan demi portofolio. |
+| **10** | **Salah Kirim & Tanggung Jawab Tim** *(Pekerja)* | Senpai Sato | `確認` · `申し訳ありません` | Rekan pemagang hampir salah menaruh paket dingin; pilih berani mengingatkan dengan sopan (`確認`) atau membantu mengecek ulang diam-diam. |
+| **10** | **Revisi Larut Malam & Negosiasi** *(Freelance)* | Klien Lokal | `見積もり` · `修正お願いします` | Klien minta tambahan desain di luar *brief* awal; belajar mengajukan `見積もり` (biaya tambahan sopan) atau kerjakan demi portofolio. |
 | **11** | **Kepercayaan Baru dari Senpai** *(Pekerja)* | Senpai Sato | `お疲れ様です` · `至急` | Dipercaya mengurus kiriman kilat khusus (`+¥3.500`) berkat ketelitian membaca stiker Kanji. |
 | **11** | **Rekomendasi Klien Lokal** *(Freelance)* | Ibu Tanaka | `シンプル` · `ありがとう` | Poster kafe Raka dipuji & direkomendasikan ke pemilik Toko Buku Aoyama (`+¥4.000`). |
-| **12** | **Festival Lentera Lingkungan Sakura** *(Baru v0.7)* | Obaachan Hana & Kenji | `祭り` · `友達` | Diminta membantu memasang lentera kertas festival kecil lingkungan Sakura—Raka dipanggil **`友達` (sahabat)** oleh warga setempat! |
+| **12** | **Festival Lentera Lingkungan Sakura** | Obaachan Hana & Kenji | `祭り` · `友達` | Diminta membantu memasang lentera kertas festival kecil lingkungan Sakura—Raka dipanggil **`友達` (sahabat)** oleh warga setempat! |
 | **13** | **Makan Malam Perayaan Kecil** | Kenji & Mentor | `乾杯！` · `ただいま` | Bersulang teh oolong bersama merayakan perjuangan 2 minggu; kata *"Tadaima"* kini terasa tulus. |
-| **14** | **Surat Balasan Ibu & Halaman Terakhir** *(Baru v0.7)* | Ibu & Buku Harian (`日記`) | `日記` · `未来` | Malam terakhir menjelang evaluasi Hari 15; membaca pesan penuh haru dari Ibu dan menentukan tekad masa depan (`未来`). |
+| **14** | **Surat Balasan Ibu & Halaman Terakhir** | Ibu & Buku Harian (`日記`) | `日記` · `未来` | Malam terakhir menjelang evaluasi Hari 15; membaca pesan penuh haru dari Ibu dan menentukan tekad masa depan (`未来`). |
+
+### 4.2 5 Side-Story Lokasi & Encounter Baru *(Baru v0.13!)*
+Dipicu langsung saat Raka mengeksplorasi gedung-gedung kota dan Taman Sakura:
+1. **🏢 Senior Perantau di Lobi Menara Kantor (*Mas Dimas*):** Saat menyapa di Menara Perkantoran Sakura, Raka bertemu sesama perantau Indonesia! Mas Dimas berbagi rahasia *culture shock*, aturan sopan santun **`敬語` (*Keigo*)**, tips **`ビザ` (Visa)**, dan mentraktir kopi/nasi kari.
+2. **👕 Bahasa Santai & Gaya Tokyo (*Rina* di Butik Pakaian):** Saat mencoba cermin ruang pas di Butik Pakaian, Rina mengajak ngobrol soal gaya pakaian Tokyo dan mengajari perbedaan **`敬語` (Sopan)** vs. **`タメ口` (Kasual teman sebaya)**.
+3. **🛒 Momen Kecil di Supermarket (*Pojok 100 Yen*):** Seorang nenek kesulitan meraih botol kecap di rak atas—Raka menolongnya dan menerima ucapan hangat **`助かりました！` (*Tasukarimashita* — Sangat terbantu!)** beserta kupon belanja.
+4. **🌳 Encounter Taman #4 — Sore Rindu Rendang Bersama Mas Dimas:** Curhat jujur di tepi sungai tentang perjalanan 3 tahun Mas Dimas di Tokyo dan pesan *"merantau itu maraton, bukan lari sprint"*.
+5. **🌳 Encounter Taman #5 — Sketsa Jembatan Merah Bersama Rina:** Rina menggambar Jembatan Merah Sakura (`写真 / 夢`) dan mengajak Raka memberi judul Jepang untuk lukisan pameran kampusnya!
 
 ---
 
-## 5. Jurnal Misi Bab 1 & Buku Harian (`日記`)
-
-### Jurnal Misi Bab 1 (*Quest Tracker* di Papan Kamar)
-1. **Daftar Domisili (`住民票`) & Kartu Asuransi (`保険証`)** di Balai Kota Sakura.
-2. **Buat Kartu IC Kereta (`切符`)** di Stasiun Sakura (`¥500`).
-3. **Kumpulkan minimal 20 kosakata Jepang nyata** di Buku Catatan Kosakata.
-4. **Kirim uang pertama (`仕送り` minimal `¥3.000`)** untuk Ibu di Indonesia.
-5. **Bangun keakraban dengan Kenji (`Bond ≥ 45`)** & warga Sakura.
-6. **Capai minimal Rank 2 Karier** (`≥ 3×` bekerja di Gudang / proyek Freelance).
-
-### Buku Harian Perjalanan (`日記 / Nikki` — Baru v0.7)
-Dapat dibuka kapan saja lewat tombol **`📔 Jurnal`** di HUD bawah. Menampilkan garis waktu kenangan pribadi Raka (hari, judul momen, dan kutipan singkat) yang bertambah otomatis setiap kali Raka mengambil keputusan cerita, naik jenjang karier, atau mencapai tonggak adaptasi baru.
-
----
-
-## 6. Peta 5 Ending Bercabang (Evaluasi Hari 15 / Burnout)
+## 5. Peta 6 Ending Bercabang (Evaluasi Hari 15 / Burnout — Baru v0.13!)
 
 ```mermaid
 flowchart LR
     Eval["Evaluasi Akhir Bab 1 (Hari 15)"] --> E0{"Bahasa >= 160 XP, Saldo >= ¥18.000, Domisili Aktif, Kenji >= 45, & Kirim Ibu >= ¥3.000?"}
     E0 -- "Ya" --> S["🌸🏠 Secret Ending: Rumah Kedua di Lingkungan Sakura"]
-    E0 -- "Tidak" --> EC{"Rank Karier 3 (>=6x kerja), Bond Mentor >= 65 & Saldo >= ¥20.000?"}
+    E0 -- "Tidak" --> EG{"Menuntaskan Impian Rantau (lifeGoal) Pilihan Hari 1?"}
+    EG -- "Ya" --> G["✨ Ending Impian: Impian Rantau Terwujud (3 Epilog Personal)"]
+    EG -- "Tidak" --> EC{"Rank Karier 3 (>=6x kerja), Bond Mentor >= 65 & Saldo >= ¥20.000?"}
     EC -- "Ya" --> C["🌟 Ending Karier: Bintang Baru di Jalur Pilihan"]
     EC -- "Tidak" --> E1{"Bahasa >= 130 XP & Saldo >= ¥15.000?"}
     E1 -- "Ya" --> M["🌸 Ending 1: Mandiri di Negeri Sakura"]
@@ -105,11 +100,12 @@ flowchart LR
     Burn["Mental <= 5% / Sehat <= 5% / Gagal Bayar Sewa 家賃"] --> B["🌧️ Ending 3: Pulang Lebih Awal untuk Mengisi Ulang Tenaga"]
 ```
 
-- **🌸🏠 Secret Ending — *Rumah Kedua di Lingkungan Sakura*:** Puncak tertinggi Bab 1—Raka diterima utuh sebagai bagian keluarga besar Sakura (warga resmi, bahasa fasih, finansial sehat, kirim uang ke Ibu, dan akrab dengan warga sekitar).
-- **🌟 Ending Spesial Karier — *Bintang Baru di Jalur Pilihan* *(Baru v0.7)*:** Diraih jika Raka menembus **Rank 3 Karier** dan meraih kepercayaan penuh dari Senpai Sato (ditawari kontrak tetap) atau Ibu Tanaka (banjir pesanan desain dari pertokoan Sakura).
-- **🌸 Ending 1 — *Mandiri di Negeri Sakura*:** Berhasil stabil secara bahasa dan keuangan untuk melangkah ke apartemen lebih besar di Bab 2.
-- **✈️ Ending 2 — *Bertahan & Membawa Pengalaman Berharga*:** Berhasil melewati 14 hari penuh perjuangan meski masih perlu mengasah bahasa dan tabungan.
-- **🌧️ Ending 3 — *Pulang Lebih Awal*:** Terjadi jika gagal membayar sewa mingguan atau mengalami *burnout* parah—disampaikan secara empatik beserta opsi *Lanjut Eksplorasi Bebas* atau *Main Ulang*.
+- **🌸🏠 Secret Ending — *Rumah Kedua di Lingkungan Sakura*:** Puncak tertinggi Bab 1—Raka diterima utuh sebagai bagian keluarga besar Sakura.
+- **✨ Ending Spesial Impian — *Impian Rantau Terwujud* *(Baru v0.13!)*:** Memiliki **3 epilog personal** sesuai **Impian Rantau** yang dipilih di Hari 1 (*Banggakan Keluarga*, *Warga Fasih Sakura*, atau *Hunian & Karier Mandiri*).
+- **🌟 Ending Spesial Karier — *Bintang Baru di Jalur Pilihan*:** Diraih jika Raka menembus Rank 3 Karier dan meraih kepercayaan penuh mentornya.
+- **🌸 Ending 1 — *Mandiri di Negeri Sakura*:** Stabil secara bahasa dan keuangan untuk melangkah ke Bab 2.
+- **✈️ Ending 2 — *Bertahan & Membawa Pengalaman Berharga*:** Berhasil menyelesaikan 14 hari pertama meski masih terus mengasah bahasa & tabungan.
+- **🌧️ Ending 3 — *Pulang Lebih Awal*:** Jika gagal membayar sewa mingguan atau *burnout* parah—dilengkapi opsi *Lanjut Eksplorasi Bebas* atau *Main Ulang*.
 
 ---
 

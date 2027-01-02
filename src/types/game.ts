@@ -4,11 +4,31 @@ export type WeatherType = 'cerah' | 'hujan';
 
 export type CareerPath = 'belum_pilih' | 'pekerja' | 'freelance';
 
+export type LifeGoal = 'keluarga' | 'bahasa' | 'mandiri';
+
 export type ScreenMode = 'title' | 'intro' | 'path_select' | 'playing';
 
 export type VocabCategory = 'konbini' | 'kamar' | 'kerja' | 'harian';
 
-export type NpcId = 'kenji' | 'mentor' | 'ibu' | 'hana';
+export type ScriptStage = 'hiragana' | 'katakana' | 'kanji';
+
+export interface ScriptProgress {
+  hiraganaLessonsDone: string[];
+  katakanaLessonsDone: string[];
+  kanjiLessonsDone: string[];
+  hiraganaDone: boolean;
+  katakanaDone: boolean;
+  kanjiDone: boolean;
+}
+
+export interface VocabExposureState {
+  exposures: number;
+  reviews: number;
+  mastered: boolean;
+  lastSeenDay: number;
+}
+
+export type NpcId = 'kenji' | 'mentor' | 'ibu' | 'hana' | 'dimas' | 'rina';
 
 export interface VocabEntry {
   id: string;
@@ -16,6 +36,7 @@ export interface VocabEntry {
   romaji: string;
   meaning: string;
   category: VocabCategory;
+  script?: ScriptStage;
   minLevelAuto: number;
   hint: string;
 }
@@ -56,6 +77,8 @@ export interface ChatMessageReply {
   label: string;
   replyToast: string;
   mentalDelta: number;
+  bondTarget?: NpcId;
+  bondDelta?: number;
 }
 
 export interface ChatMessage {
@@ -83,6 +106,8 @@ export interface NpcBonds {
   mentor: number; // 0..100 (Senpai Sato / Ibu Tanaka)
   ibu: number;    // 0..100
   hana: number;   // 0..100 (Obaachan Hana)
+  dimas: number;  // 0..100 (Mas Dimas - Senior Perantau Indonesia)
+  rina: number;   // 0..100 (Rina - Desainer & Tetangga Sakura)
 }
 
 export type SceneLocation =
@@ -99,11 +124,18 @@ export type SceneLocation =
   | 'postoffice'
   | 'ramen'
   | 'bakery'
-  | 'sento';
+  | 'sento'
+  | 'office'
+  | 'clothing'
+  | 'furniture'
+  | 'supermarket'
+  | 'electronics'
+  | 'bikeshop';
 
 export type EndingType =
   | null
   | 'rumah_kedua'
+  | 'impian_tercapai'
   | 'bintang_karier'
   | 'mandiri'
   | 'pulang_modal'
@@ -122,6 +154,8 @@ export interface GameState {
   rentDueDay: number;
   rentAmount: number;
   path: CareerPath;
+  lifeGoal: LifeGoal;       // Impian Rantau Raka pilihan Hari 1
+  cookedCount: number;      // Total memasak sendiri 自炊
   workCount: number;        // Total shift / proyek diselesaikan (untuk Jenjang Karier)
   workStreak: number;       // Hari berturut-turut bekerja (bonus streak)
   lastWorkDay: number;      // Hari terakhir bekerja
@@ -131,10 +165,18 @@ export interface GameState {
   stats: GameStats;
   bonds: NpcBonds;
   learnedVocab: string[];
+  scriptProgress: ScriptProgress;
+  vocabProgress: Record<string, VocabExposureState>;
+  recentVocabIds: string[];
   seenEvents: string[];
+  storyFlags: string[];
+  postChapterMode: boolean;
   diaryEntries: DiaryEntry[];
   inventory: InventoryItem[];
   decorUnlocked: string[];
+  outfitsUnlocked: string[];
+  equippedOutfit: string;
+  gadgetsUnlocked: string[];
   workedToday: boolean;
   calledHomeToday: boolean;
   visitedParkToday: boolean;
@@ -226,10 +268,17 @@ export interface StoryChoice {
   id: string;
   label: string;
   jpHintId?: string;
+  /** Optional language-adaptive unlock: player unlocked this script stage or knows this vocab */
+  requiresScript?: ScriptStage;
+  requiresVocabId?: string;
+  /** Displayed as Raka's spoken Japanese line when chosen */
+  jpResponseText?: string;
+  setFlags?: string[];
   outcomeTitle: string;
   outcomeText: string;
   diaryNote?: string;
   learnVocabIds?: string[];
+  rewardItems?: { id: string; name: string; jpId: string; qty: number; hungerRestore: number; healthDelta: number }[];
   deltas?: Partial<{
     lapar: number;
     energi: number;
@@ -242,6 +291,8 @@ export interface StoryChoice {
     bondMentor: number;
     bondIbu: number;
     bondHana: number;
+    bondDimas: number;
+    bondRina: number;
   }>;
   requiresYen?: number;
 }
@@ -250,7 +301,12 @@ export interface StoryEvent {
   id: string;
   dayTrigger?: number;
   pathFilter?: 'all' | 'pekerja' | 'freelance';
-  location: 'morning' | 'park' | 'clinic';
+  location: 'morning' | 'park' | 'clinic' | 'side' | 'bond' | 'career';
+  /** Metadata for tiered NPC Bond Events (Lv.2 / Lv.3) */
+  bondNpc?: NpcId;
+  minBond?: number;
+  bondTier?: 2 | 3;
+  townTarget?: string;
   icon: string;
   speaker: string;
   title: string;

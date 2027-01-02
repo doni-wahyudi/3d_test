@@ -1,30 +1,44 @@
-# 03 — Sistem Hambatan Bahasa Jepang & Katalog 60 Kosakata
+# 03 — Sistem Belajar Bahasa Jepang (v0.14): Hiragana→Katakana→Kanji, 2 Kata Bertahap & Flashcard
 
 [← 02 Story Bible & NPC](./02-cerita-npc-dan-ending.md) · [Indeks Utama](./README.md) · [04 Atlas Kota & Minigame →](./04-dunia-kota-dan-minigame.md)
 
 ---
 
-## 1. Cara Kerja Mekanik Hambatan Bahasa (*Language Comprehension System*)
+## 1. Kurikulum Aksara Berjenjang & Pemasukan Kosakata Bertahap (Baru v0.14)
 
-Sistem ini membuat pemain merasakan pengalaman nyata hidup di Jepang sekaligus melatih ingatan kosakata secara menyenangkan:
+Agar ramah bagi pemain yang benar-benar mulai dari **nol pemahaman bahasa Jepang**, sistem belajar bahasa dirancang dalam 3 mekanik terpadu:
 
-1. **Belum Dipahami (`Unknown`):** Teks di rak *konbini*, stiker paket, *brief* klien, papan jalan, atau dialog NPC tampil dalam **bahasa Jepang asli** dengan sorotan oranye putus-putus (`温めますか？`) + **petunjuk konteks visual**.
-2. **Menggunakan Translate HP:** Pemain selalu punya pilihan mengetuk tombol **📱 Translate HP** saat bingung. Harganya realistis—sedikit menurunkan **Mental (`-2` hingga `-4`)** karena rasa canggung—tetapi kata tersebut **langsung terbuka artinya dan tersimpan permanen** ke Buku Catatan Kosakata.
-3. **Sudah Dipahami (`Known`):** Setelah tercatat di Buku Kosakata (atau saat Level Bahasa pemain mencapai batas `minLevelAuto`), kata itu otomatis tampil hijau lembut beserta **Romaji & arti Bahasa Indonesia** di seluruh penjuru game.
-4. **Latihan Aktif — Minigame Flashcard (`日本語練習` · Baru v0.7):** Di **Meja Belajar** maupun langsung dari **Buku Kosakata**, pemain dapat menjalankan **Latihan Kilat 3 Soal** yang menguji pengenalan arti kosakata Jepang (prioritas kata yang belum/baru ditemui) untuk meraih `+15–30 XP Bahasa`, membuka 1–2 kosakata baru, dan bonus `+6 Mental` bila meraih skor sempurna!
+### A. Task Berjenjang Belajar Aksara: **1. Hiragana → 2. Katakana → 3. Kanji Dasar** (`src/packs/jp/scriptCurriculum.ts`)
+- Muncul langsung sebagai **Task utama di Notepad "Hari ini"**, **Jurnal Misi Papan Catatan**, **Meja Belajar**, dan tab **`🔤 Kurikulum Aksara`** di modal **📖 Kosakata**:
+  1. **Tahap 1 — ひらがな Hiragana (Terbuka Hari 1):** 3 pelajaran (Vokal & Sapaan Pagi, Baris S-T Sopan Santun, Pesan Makanan & Ungkapan Hangat) dengan kartu mnemonik + kuis cepat 3 soal.
+  2. **Tahap 2 — カタカナ Katakana (Terbuka setelah Hiragana lulus):** 3 pelajaran (Papan Konbini & Kopi, Kedai Ramen & Kasir, Desain & Kartu Tokyo).
+  3. **Tahap 3 — 漢字 Kanji Dasar (Terbuka setelah Katakana lulus):** 3 pelajaran (Papan Kota & Stasiun, Hidup Hemat & Apartemen, Kerja & Impian).
+
+### B. Pemasukan Kosakata Perlahan: **2 Kata per Interaksi dengan Arti di Dalam Kurung** (`src/engine/languageSystem.ts`)
+- Di setiap interaksi (toko, gedung, NPC, cerita, papan jalan, vending machine, balai kota, kafe, dll.), sistem otomatis menampilkan strip **"🗣️ Kosakata Interaksi Ini (2 Kata Bertahap)"**:
+  - **Fase Belajar (Kemunculan 1/3 & 2/3):** Tampil bersama bacaan & **arti di dalam kurung**, contoh: `いらっしゃいませ (Irasshaimase — Selamat datang!)` `[Baru! 1/3]`.
+  - **Fase Hafal (Muncul ≥ 3× atau ditandai `✅ Sudah Ingat!` di Flashcard):** **Arti di dalam kurung otomatis dihilangkan** (`いらっしゃいませ` `[✓ Hafal · Arti Disembunyikan]`), dan pada interaksi berikutnya sistem otomatis **bergeser mengenalkan 2 kata baru lainnya** sesuai tahap aksara aktif pemain (Hiragana dulu → Katakana → Kanji).
+
+### C. Flashcard Review Interaktif (`🃏 Flashcard Review`)
+- Dapat dibuka langsung dari tombol **`🃏 Review Flashcard`** pada setiap interaksi, maupun dari tab **`🃏 Flashcard Review`** di modal **📖 Kosakata** (4 deck: *2 Kata Interaksi Terakhir*, *Perlu Review*, *Tahap Aksara Aktif*, *Ulangi Sudah Hafal*).
+- Pemain melihat sisi depan kartu → klik **`🔄 Balik Kartu`** untuk melihat Romaji & arti → pilih:
+  - **`🤔 Masih Lupa`**: arti dalam kurung tetap tampil membantu pada interaksi selanjutnya.
+  - **`✅ Sudah Ingat! (+7 XP)`**: kata langsung lulus jadi `✓ Hafal`, arti dalam kurung disembunyikan, dan game pindah mengenalkan kata baru!
 
 ### 4 Tingkat Pemahaman Bahasa (`bahasaXp: 0–350`)
 
 | Level | Rentang XP | Gelar | Pengalaman Pemain di Layar |
 | :---: | :---: | :--- | :--- |
-| **Lv. 0** | `0 – 49 XP` | **Nol (Baru Tiba)** | Hampir seluruh teks tampil bahasa Jepang asli; bergantung pada konteks visual & Translate HP |
-| **Lv. 1** | `50 – 129 XP` | **Survival (Kata Harian)** | Kata benda dasar *konbini*, makanan, diskon (`割引`), sewa (`家賃`), dan sapaan pendek otomatis terbaca |
-| **Lv. 2** | `130 – 229 XP` | **Percakapan Dasar** | Pertanyaan kasir, stiker gudang, *brief* klien, papan stasiun, dan istilah Balai Kota terbaca utuh |
-| **Lv. 3** | `230 – 350 XP` | **Mandiri & Profesional** | Seluruh 60 kosakata Bab 1 (termasuk istilah khusus seperti `天地無用`, `日時指定`, `見積もり`, `申し訳ありません`) dipahami penuh |
+| **Lv. 0** | `0 – 49 XP` | **Nol (Baru Tiba)** | Belajar **Hiragana** dulu + 2 kata baru berarti dalam kurung tiap interaksi |
+| **Lv. 1** | `50 – 129 XP` | **Survival (Kata Harian)** | Mulai lancar Hiragana & **Katakana** (Konbini, kafe, menu, diskon `割引`, sewa `家賃`) |
+| **Lv. 2** | `130 – 229 XP` | **Percakapan Dasar** | Transisi ke **Kanji Dasar** — kasir, gudang, brief klien, stasiun, dan Balai Kota terbaca utuh |
+| **Lv. 3** | `230 – 350 XP` | **Mandiri & Profesional** | Seluruh **80 kosakata Bab 1** dikuasai, banyak arti dalam kurung hilang alami seiring kemahiran pemain |
 
 ---
 
-## 2. Katalog Lengkap 60 Kosakata Jepang Nyata (`src/packs/jp/vocab.ts`)
+## 2. Katalog Lengkap 80 Kosakata Jepang Nyata (`src/packs/jp/vocab.ts`)
+
+> *(Termasuk 10 kosakata dasar Hiragana & Katakana baru di v0.14: `おはようございます`, `こんにちは`, `おねがいします`, `いらっしゃいませ`, `いただきます`, `コンビニ`, `コーヒー`, `ラーメン`, `レジ`, `サイズ` + 7 kosakata cerita v0.13: `敬語`, `タメ口`, `助かりました`, `夢`, `ビザ更新`, `写真`, `おいしい！`)*
 
 ### A. Kategori Konbini, Makanan & Diskon (13 Kata)
 

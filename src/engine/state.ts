@@ -9,6 +9,7 @@ import type {
 } from '../types/game';
 import { DAILY_STORY_EVENTS } from '../packs/jp/storyEvents';
 import { MORNING_DREAMS } from '../packs/jp/cozyLife';
+import { createInitialScriptProgress } from './languageSystem';
 
 const STORAGE_KEY = 'merantau_jepang_proto_v2';
 
@@ -122,7 +123,7 @@ export function recordWorkCompletion(state: GameState): {
 
   const rankInfo = getCareerRankInfo(state.path, state.workCount);
   const promotedTo = rankInfo.rank > prevRank ? rankInfo : null;
-  const streakBonusYen = getStreakBonusYen(state.workStreak);
+  const streakBonusYen = getStreakBonusYen(state.workStreak) + (state.lifeGoal === 'mandiri' ? 250 : 0);
 
   if (promotedTo) {
     addDiaryEntry(state, {
@@ -178,6 +179,8 @@ export function createInitialState(): GameState {
     rentDueDay: 7,
     rentAmount: 18000,
     path: 'belum_pilih',
+    lifeGoal: 'keluarga',
+    cookedCount: 0,
     workCount: 0,
     workStreak: 0,
     lastWorkDay: 0,
@@ -196,9 +199,19 @@ export function createInitialState(): GameState {
       mentor: 10,
       ibu: 55,
       hana: 10,
+      dimas: 10,
+      rina: 10,
     },
-    learnedVocab: ['sumimasen'],
+    learnedVocab: ['sumimasen', 'ohayou'],
+    scriptProgress: createInitialScriptProgress(),
+    vocabProgress: {
+      sumimasen: { exposures: 1, reviews: 0, mastered: false, lastSeenDay: 1 },
+      ohayou: { exposures: 1, reviews: 0, mastered: false, lastSeenDay: 1 },
+    },
+    recentVocabIds: ['sumimasen', 'ohayou'],
     seenEvents: [],
+    storyFlags: [],
+    postChapterMode: false,
     diaryEntries: [
       {
         id: 'diary-day1-arrive',
@@ -219,6 +232,9 @@ export function createInitialState(): GameState {
       },
     ],
     decorUnlocked: [],
+    outfitsUnlocked: ['hoodie_sage'],
+    equippedOutfit: 'hoodie_sage',
+    gadgetsUnlocked: [],
     workedToday: false,
     calledHomeToday: false,
     visitedParkToday: false,
@@ -236,6 +252,33 @@ export function createInitialState(): GameState {
         text: 'Nak, sudah sampai kamar dengan selamat? Jangan lupa makan ya, jangan dipaksakan kalau lelah. Ibu selalu doakan dari rumah.',
         day: 1,
         unread: true,
+      },
+      {
+        id: 'msg-dimas-1',
+        sender: 'Mas Dimas (Perantau Senior 🇮🇩)',
+        role: 'Menara Perkantoran',
+        text: 'Halo Raka! Aku Dimas, anak Bandung yang udah 3 tahun kerja di Menara Perkantoran Sakura. Kalau lagi bingung soal 敬語 atau kangen masakan Indo, mampir ke lobi kantorku ya!',
+        jpId: 'keigo',
+        day: 1,
+        unread: true,
+        replyChoices: [
+          {
+            id: 'reply-dimas-siap',
+            label: '🇮🇩 Wah lega banget ada senior Indo! Nanti aku mampir Mas!',
+            replyToast: 'Kamu: "Wah lega banget ada senior Indo! Nanti aku mampir Mas!" — Mas Dimas: "Mantap Ka, ditunggu di lobi Menara Sakura ya!"',
+            mentalDelta: 7,
+            bondTarget: 'dimas',
+            bondDelta: 12,
+          },
+          {
+            id: 'reply-dimas-tips',
+            label: '🙏 Minta tips tahan mental minggu pertama dong Mas!',
+            replyToast: 'Mas Dimas: "Kuncinya 3 Ka: jangan malu pakai Translate HP, kejar diskon malam Konbini, dan sering telepon Ibu!"',
+            mentalDelta: 6,
+            bondTarget: 'dimas',
+            bondDelta: 10,
+          },
+        ],
       },
       {
         id: 'msg-tetangga-1',
@@ -293,6 +336,8 @@ export function applyStatDelta(
     bondMentor: number;
     bondIbu: number;
     bondHana: number;
+    bondDimas: number;
+    bondRina: number;
   }>
 ): void {
   if (deltas.lapar) state.stats.lapar = clampStat(state.stats.lapar + deltas.lapar);
@@ -307,6 +352,59 @@ export function applyStatDelta(
   if (deltas.bondMentor) state.bonds.mentor = clampStat(state.bonds.mentor + deltas.bondMentor);
   if (deltas.bondIbu) state.bonds.ibu = clampStat(state.bonds.ibu + deltas.bondIbu);
   if (deltas.bondHana) state.bonds.hana = clampStat(state.bonds.hana + deltas.bondHana);
+  if (deltas.bondDimas) state.bonds.dimas = clampStat(state.bonds.dimas + deltas.bondDimas);
+  if (deltas.bondRina) state.bonds.rina = clampStat(state.bonds.rina + deltas.bondRina);
+}
+
+export function addStoryFlags(state: GameState, flags?: string[]): void {
+  if (!flags || flags.length === 0) return;
+  if (!Array.isArray(state.storyFlags)) state.storyFlags = [];
+  for (const f of flags) {
+    if (f && !state.storyFlags.includes(f)) {
+      state.storyFlags.push(f);
+    }
+  }
+}
+
+export function isLifeGoalCompleted(state: GameState): boolean {
+  const rank = getCareerRankInfo(state.path, state.workCount).rank;
+  const homeItems = state.decorUnlocked.length + state.gadgetsUnlocked.filter((g) => g === 'rice_cooker' || g === 'heater').length;
+  const bestLocalBond = Math.max(state.bonds.kenji, state.bonds.hana, state.bonds.rina, state.bonds.dimas);
+  const allScripts = Boolean(
+    state.scriptProgress?.hiraganaDone && state.scriptProgress?.katakanaDone && state.scriptProgress?.kanjiDone
+  );
+  if (state.lifeGoal === 'keluarga') {
+    return state.totalRemittedYen >= 6000 && state.bonds.ibu >= 80;
+  }
+  if (state.lifeGoal === 'bahasa') {
+    return (state.learnedVocab.length >= 35 || allScripts) && state.registeredAddress && bestLocalBond >= 45;
+  }
+  // Balanced post-Day-14 rent deduction threshold (¥18.000)
+  return homeItems >= 4 && rank >= 3 && state.yen >= 18000;
+}
+
+export function getUnlockedMilestones(state: GameState): string[] {
+  const out: string[] = [];
+  const homeItems = state.decorUnlocked.length + state.gadgetsUnlocked.filter((g) => g === 'rice_cooker' || g === 'heater').length;
+  const bestFriend = Math.max(state.bonds.kenji, state.bonds.hana, state.bonds.dimas, state.bonds.rina);
+  const hasLv3Bond = state.seenEvents.some((id) => id.startsWith('bond_') && id.endsWith('_3'));
+  if (state.day >= 8) out.push('first_rent');
+  if (state.registeredAddress && state.hasInsurance) out.push('cityhall_citizen');
+  if (state.learnedVocab.length >= 25) out.push('vocab_scholar');
+  if (state.cookedCount >= 1) out.push('home_chef');
+  if (homeItems >= 3) out.push('cozy_home');
+  if (state.outfitsUnlocked.length >= 2 || state.gadgetsUnlocked.includes('mamachari')) out.push('fashion_rider');
+  if (bestFriend >= 45) out.push('sakura_friend');
+  if (state.catsFound.length >= 4) out.push('cat_whisperer');
+  if (
+    state.scriptProgress?.hiraganaDone &&
+    state.scriptProgress?.katakanaDone &&
+    state.scriptProgress?.kanjiDone
+  ) {
+    out.push('script_master');
+  }
+  if (hasLv3Bond) out.push('best_friend');
+  return out;
 }
 
 export function getBondLabel(score: number): string {
@@ -364,15 +462,54 @@ export function sleepToNextDay(state: GameState): { wrappedDay: boolean; rentEve
 
   const hasLamp = state.decorUnlocked.includes('lamp');
   const hasPlant = state.decorUnlocked.includes('plant');
+  const hasPurifier = state.decorUnlocked.includes('air_purifier');
+  const hasBonsai = state.decorUnlocked.includes('bonsai');
+  const hasHeater = state.gadgetsUnlocked.includes('heater');
+  const hasUmbrella = state.gadgetsUnlocked.includes('umbrella');
+  const rainPenalty = state.weather === 'hujan' ? (hasUmbrella ? 0 : -3) : 1;
   applyStatDelta(state, {
-    energi: 70,
+    energi: 70 + (hasHeater ? 8 : 0),
     lapar: -14,
-    mental: (hasLamp ? 6 : 0) + (hasPlant ? 5 : 0) + (state.stats.lapar < 25 ? -8 : 2) + (state.weather === 'hujan' ? -3 : 1),
-    kesehatan: state.stats.lapar < 20 ? -8 : 5,
+    mental:
+      (hasLamp ? 6 : 0) +
+      (hasPlant ? 5 : 0) +
+      (hasBonsai ? 4 : 0) +
+      (hasHeater ? 6 : 0) +
+      (state.stats.lapar < 25 ? -8 : 2) +
+      rainPenalty,
+    kesehatan: (state.stats.lapar < 20 ? -8 : 5) + (hasPurifier ? 6 : 0),
   });
 
   // Dynamic messages on milestone days
-  if (state.day === 4) {
+  if (state.day === 3) {
+    state.messages.unshift({
+      id: 'msg-rina-day3',
+      sender: 'Rina (Desainer Sakura 👩🏻‍🎨)',
+      role: 'Butik & Taman Sakura',
+      text: 'Halo Raka! Aku Rina, anak desain yang sering nongkrong di Butik Pakaian & Taman Sakura. Kalau lagi senggang, mampir ke Butik yuk—aku ajarin 「タメ口」 (bahasa santai Jepang)!',
+      jpId: 'tameguchi',
+      day: 3,
+      unread: true,
+      replyChoices: [
+        {
+          id: 'reply-rina-gas',
+          label: '🎨 Seru banget! Aku mau belajar bahasa santai juga Rina!',
+          replyToast: 'Rina: "Yey! Ditunggu di Butik Pakaian atau Taman Sakura ya, Raka! ✨"',
+          mentalDelta: 7,
+          bondTarget: 'rina',
+          bondDelta: 14,
+        },
+        {
+          id: 'reply-rina-style',
+          label: '👕 Boleh sekalian minta saran baju gaya Tokyo dong!',
+          replyToast: 'Rina: "Siap! Kardigan Navy sama Hoodie Sakura cocok banget buat kamu lho!"',
+          mentalDelta: 6,
+          bondTarget: 'rina',
+          bondDelta: 12,
+        },
+      ],
+    });
+  } else if (state.day === 4) {
     state.messages.unshift({
       id: 'msg-cityhall-day4',
       sender: 'Balai Kota Sakura (区役所)',
@@ -452,19 +589,24 @@ export function sleepToNextDay(state: GameState): { wrappedDay: boolean; rentEve
     }
   }
 
-  if (!state.endingReached && state.day >= 15) {
+  if (!state.endingReached && !state.postChapterMode && state.day >= 15) {
     const careerRank = getCareerRankInfo(state.path, state.workCount).rank;
+    const allScripts = Boolean(
+      state.scriptProgress?.hiraganaDone && state.scriptProgress?.katakanaDone && state.scriptProgress?.kanjiDone
+    );
     if (
-      state.stats.bahasaXp >= 160 &&
-      state.yen >= 18000 &&
+      (state.stats.bahasaXp >= 160 || allScripts) &&
+      state.yen >= 15000 &&
       state.registeredAddress &&
       state.bonds.kenji >= 45 &&
       state.totalRemittedYen >= 3000
     ) {
       state.endingReached = 'rumah_kedua';
-    } else if (careerRank >= 3 && state.bonds.mentor >= 65 && state.yen >= 20000) {
+    } else if (isLifeGoalCompleted(state)) {
+      state.endingReached = 'impian_tercapai';
+    } else if (careerRank >= 3 && state.bonds.mentor >= 60 && state.yen >= 16000) {
       state.endingReached = 'bintang_karier';
-    } else if (state.stats.bahasaXp >= 130 && state.yen >= 15000) {
+    } else if (state.stats.bahasaXp >= 120 && state.yen >= 12000) {
       state.endingReached = 'mandiri';
     } else {
       state.endingReached = 'pulang_modal';
@@ -480,6 +622,11 @@ function hydrateState(raw: Partial<GameState>): GameState {
   return {
     ...base,
     ...raw,
+    lifeGoal:
+      raw.lifeGoal === 'keluarga' || raw.lifeGoal === 'bahasa' || raw.lifeGoal === 'mandiri'
+        ? raw.lifeGoal
+        : base.lifeGoal,
+    cookedCount: typeof raw.cookedCount === 'number' ? raw.cookedCount : 0,
     stats: { ...base.stats, ...(raw.stats ?? {}) },
     bonds: { ...base.bonds, ...(raw.bonds ?? {}) },
     workCount: typeof raw.workCount === 'number' ? raw.workCount : 0,
@@ -491,8 +638,38 @@ function hydrateState(raw: Partial<GameState>): GameState {
     bgmEnabled: typeof raw.bgmEnabled === 'boolean' ? raw.bgmEnabled : false,
     diaryEntries: Array.isArray(raw.diaryEntries) && raw.diaryEntries.length > 0 ? raw.diaryEntries : base.diaryEntries,
     seenEvents: Array.isArray(raw.seenEvents) ? raw.seenEvents : [],
+    storyFlags: Array.isArray(raw.storyFlags) ? raw.storyFlags : [],
+    postChapterMode: Boolean(raw.postChapterMode),
     learnedVocab: Array.isArray(raw.learnedVocab) ? raw.learnedVocab : base.learnedVocab,
+    scriptProgress: raw.scriptProgress
+      ? {
+          hiraganaLessonsDone: Array.isArray(raw.scriptProgress.hiraganaLessonsDone)
+            ? raw.scriptProgress.hiraganaLessonsDone
+            : [],
+          katakanaLessonsDone: Array.isArray(raw.scriptProgress.katakanaLessonsDone)
+            ? raw.scriptProgress.katakanaLessonsDone
+            : [],
+          kanjiLessonsDone: Array.isArray(raw.scriptProgress.kanjiLessonsDone)
+            ? raw.scriptProgress.kanjiLessonsDone
+            : [],
+          hiraganaDone: Boolean(raw.scriptProgress.hiraganaDone),
+          katakanaDone: Boolean(raw.scriptProgress.katakanaDone),
+          kanjiDone: Boolean(raw.scriptProgress.kanjiDone),
+        }
+      : base.scriptProgress,
+    vocabProgress:
+      raw.vocabProgress && typeof raw.vocabProgress === 'object'
+        ? { ...base.vocabProgress, ...raw.vocabProgress }
+        : base.vocabProgress,
+    recentVocabIds:
+      Array.isArray(raw.recentVocabIds) && raw.recentVocabIds.length > 0
+        ? raw.recentVocabIds
+        : base.recentVocabIds,
     decorUnlocked: Array.isArray(raw.decorUnlocked) ? raw.decorUnlocked : [],
+    outfitsUnlocked:
+      Array.isArray(raw.outfitsUnlocked) && raw.outfitsUnlocked.length > 0 ? raw.outfitsUnlocked : base.outfitsUnlocked,
+    equippedOutfit: typeof raw.equippedOutfit === 'string' ? raw.equippedOutfit : base.equippedOutfit,
+    gadgetsUnlocked: Array.isArray(raw.gadgetsUnlocked) ? raw.gadgetsUnlocked : [],
     inventory: Array.isArray(raw.inventory) ? raw.inventory : base.inventory,
     messages: Array.isArray(raw.messages) ? raw.messages : base.messages,
   };

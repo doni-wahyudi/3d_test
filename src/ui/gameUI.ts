@@ -1,4 +1,4 @@
-import type { CareerPath, GameState } from '../types/game';
+import type { CareerPath, GameState, LifeGoal, ScriptStage } from '../types/game';
 import {
   CASHIER_PROMPTS,
   COOKING_RECIPES,
@@ -8,17 +8,47 @@ import {
   KONBINI_PRODUCTS,
   PARCEL_POOL,
 } from '../packs/jp/scenarios';
-import { getClinicEvent, PARK_ENCOUNTERS } from '../packs/jp/storyEvents';
-import { JP_VOCAB, JP_VOCAB_LIST } from '../packs/jp/vocab';
 import {
+  CAREER_STORY_EVENTS,
+  getAvailableBondEvents,
+  getClinicEvent,
+  getNpcAvailableBondEvent,
+  getPendingCareerStoryEvent,
+  LIFE_GOAL_DEFS,
+  MILESTONE_DEFS,
+  NPC_BOND_EVENTS,
+  PARK_ENCOUNTERS,
+  SIDE_STORY_EVENTS,
+  STORY_FLAG_LABELS,
+} from '../packs/jp/storyEvents';
+import { JP_VOCAB, JP_VOCAB_LIST } from '../packs/jp/vocab';
+import { getLessonsByStage, SCRIPT_LESSONS, SCRIPT_STAGE_META } from '../packs/jp/scriptCurriculum';
+import {
+  completeScriptLesson,
   formatSentenceWithVocab,
   formatVocabChipHTML,
+  getActiveScriptStage,
   getLanguageLevel,
+  getMasteredVocabCount,
+  getNeedsReviewVocabIds,
+  getScriptLabel,
+  getStageLessonStats,
+  getVocabExposure,
+  getVocabScript,
+  isChoiceLanguageUnlocked,
+  isScriptStageUnlocked,
+  isVocabMastered,
   isVocabUnderstood,
   learnVocab,
+  MASTERY_EXPOSURE_THRESHOLD,
+  recordInteractionVocab,
+  renderInteractionVocabStripHTML,
+  reviewFlashcardVocab,
+  type InteractionVocabSpot,
 } from '../engine/languageSystem';
 import {
   addDiaryEntry,
+  addStoryFlags,
   advanceStampCard,
   advanceTimeBlock,
   applyStatDelta,
@@ -31,7 +61,9 @@ import {
   getKonbiniPrice,
   getPendingMorningEvent,
   getStreakBonusYen,
+  getUnlockedMilestones,
   importSaveCode,
+  isLifeGoalCompleted,
   isNightDiscountActive,
   loadGame,
   recordWorkCompletion,
@@ -47,23 +79,28 @@ import {
   pickNextRamenOrder,
   renderColorMixHTML,
   renderFlashcardQuizHTML,
+  renderFlashcardReviewHTML,
   renderFreelanceBuilderHTML,
   renderKonbiniCashierHTML,
   renderParcelSortHTML,
   renderRamenRushHTML,
+  renderScriptLessonHTML,
   renderStoryEventHTML,
   type ColorMixModalState,
   type FlashcardQuizModalState,
+  type FlashcardReviewModalState,
   type FreelanceBuilderModalState,
   type KonbiniCashierModalState,
   type ParcelSortModalState,
   type RamenRushModalState,
+  type ScriptLessonModalState,
   type StoryEventModalState,
 } from './minigames';
 import {
   COLOR_TARGETS,
   computeColorSimilarity,
   computeMixedColor,
+  OUTFIT_CATALOG,
   pickContextualMonologue,
   SAKURA_CAT_LIST,
   SAKURA_CATS,
@@ -72,6 +109,17 @@ import {
 } from '../packs/jp/cozyLife';
 import { TOWN_LANDMARKS, type TownLandmark } from '../packs/jp/townMap';
 import { BUILDING_INTERIORS, type BuildingInteriorId, type InteriorObject } from '../packs/jp/interiors';
+import {
+  BAKERY_CATALOG,
+  BIKESHOP_CATALOG,
+  BOOKSTORE_CATALOG,
+  CAFE_MENU_CATALOG,
+  ELECTRONICS_CATALOG,
+  RAMEN_MENU_CATALOG,
+  SUPERMARKET_CATALOG,
+  VENDING_CATALOG,
+  type InstantShopItem,
+} from '../packs/jp/shops';
 import { GAME_ART, HUD_SVG } from './assets';
 
 export type ActiveModal =
@@ -84,6 +132,7 @@ export type ActiveModal =
   | { type: 'phone' }
   | { type: 'vocab' }
   | { type: 'diary' }
+  | { type: 'flow_guide' }
   | { type: 'code_import' }
   | { type: 'town_map' }
   | { type: 'vending'; translated: boolean }
@@ -91,17 +140,28 @@ export type ActiveModal =
   | { type: 'cityhall_reg'; translated: boolean }
   | { type: 'place_visit'; place: 'warehouse' | 'cafe' }
   | { type: 'konbini_shop'; translated: boolean }
+  | { type: 'clothing_shop' }
+  | { type: 'furniture_shop' }
+  | { type: 'supermarket_shop' }
+  | { type: 'electronics_shop' }
+  | { type: 'bikeshop_shop' }
+  | { type: 'bakery_shop' }
+  | { type: 'ramen_shop' }
+  | { type: 'bookstore_shop' }
   | KonbiniCashierModalState
   | ParcelSortModalState
   | FreelanceBuilderModalState
   | FlashcardQuizModalState
+  | FlashcardReviewModalState
+  | ScriptLessonModalState
   | RamenRushModalState
   | ColorMixModalState
   | StoryEventModalState
-  | { type: 'event_notice'; title: string; body: string; icon: string };
+  | { type: 'event_notice'; title: string; body: string; icon: string; vocabIds?: string[]; vocabSpots?: InteractionVocabSpot[] };
 
 export interface UICallbacks {
   onBubble: (text: string) => void;
+  onFloat?: (text: string, color?: string) => void;
   onStateReplaced: (newState: GameState) => void;
   onQuickWalkTo: (objId: string) => void;
   onEnterTown: () => void;
@@ -121,10 +181,19 @@ export class GameUI {
   private monologueText: string | null = null;
   private monologueHideTimer: number | null = null;
   private notepadCollapsed = false;
+  private compassMinimized = false;
   private mapFilter: 'all' | 'kerja' | 'makan' | 'warga' | 'santai' = 'all';
-  private diaryTab: 'notes' | 'cats' = 'notes';
+  private diaryTab: 'goals' | 'notes' | 'cats' | 'milestones' = 'goals';
+  private vocabTab: 'curriculum' | 'flashcards' | 'catalog' = 'curriculum';
+  private vocabFilter: 'all' | 'hiragana' | 'katakana' | 'kanji' | 'learning' | 'mastered' = 'all';
+  private currentInteractionSpots: InteractionVocabSpot[] = [];
   private confirmResetPending = false;
-  private selectedPathDraft: CareerPath = 'belum_pilih';
+  private selectedPathDraft: CareerPath = 'pekerja';
+  private selectedGoalDraft: LifeGoal = 'bahasa';
+
+  private emitFloat(text: string, color = '#2f6f57'): void {
+    this.callbacks.onFloat?.(text, color);
+  }
 
   constructor(root: HTMLElement, state: GameState, callbacks: UICallbacks) {
     this.root = root;
@@ -156,11 +225,108 @@ export class GameUI {
     this.render();
   }
 
+  private attachInteractionVocab(modal: ActiveModal, prevType: string | null): void {
+    if (!modal) {
+      this.currentInteractionSpots = [];
+      return;
+    }
+    // Avoid double-counting exposure when toggling translate on the same open modal
+    const sameModalReopen = prevType === modal.type;
+    let preferredIds: string[] | null = null;
+
+    switch (modal.type) {
+      case 'story_event':
+        if (!modal.vocabSpots) {
+          const spots = recordInteractionVocab(
+            this.state,
+            modal.event.vocabIds && modal.event.vocabIds.length > 0
+              ? modal.event.vocabIds
+              : ['konnichiwa', 'onegaishimasu', 'arigatou'],
+            2
+          );
+          modal.vocabSpots = spots;
+          this.currentInteractionSpots = spots;
+          saveGame(this.state);
+        } else {
+          this.currentInteractionSpots = modal.vocabSpots;
+        }
+        return;
+      case 'event_notice':
+        if (!modal.vocabSpots) {
+          const spots = recordInteractionVocab(
+            this.state,
+            modal.vocabIds && modal.vocabIds.length > 0
+              ? modal.vocabIds
+              : ['konnichiwa', 'onegaishimasu', 'arigatou', 'ohayou'],
+            2
+          );
+          modal.vocabSpots = spots;
+          this.currentInteractionSpots = spots;
+          saveGame(this.state);
+        } else {
+          this.currentInteractionSpots = modal.vocabSpots;
+        }
+        return;
+      case 'konbini_shop':
+        preferredIds = ['irasshaimase', 'konbini', 'onigiri', 'reji', 'waribiki'];
+        break;
+      case 'clothing_shop':
+        preferredIds = ['irasshaimase', 'saizu', 'tameguchi', 'osusume'];
+        break;
+      case 'furniture_shop':
+        preferredIds = ['irasshaimase', 'wafuu', 'shinpuru', 'yachin'];
+        break;
+      case 'supermarket_shop':
+        preferredIds = ['irasshaimase', 'yasai', 'tamago', 'waribiki', 'reji'];
+        break;
+      case 'electronics_shop':
+        preferredIds = ['irasshaimase', 'osusume', 'reibou', 'danbou'];
+        break;
+      case 'bikeshop_shop':
+        preferredIds = ['irasshaimase', 'sumimasen', 'saizu', 'shashin'];
+        break;
+      case 'bakery_shop':
+        preferredIds = ['irasshaimase', 'oishii', 'onegaishimasu', 'tamago_sando'];
+        break;
+      case 'ramen_shop':
+        preferredIds = ['raamen', 'oishii', 'onegaishimasu', 'itadakimasu'];
+        break;
+      case 'bookstore_shop':
+        preferredIds = ['osusume', 'nikki', 'teinei', 'yume'];
+        break;
+      case 'vending':
+        preferredIds = ['tsumetai', 'koohii', 'ocha', 'jidouhanbaiki'];
+        break;
+      case 'signpost':
+        preferredIds = ['eki', 'deguchi', 'gomi', 'densha'];
+        break;
+      case 'cityhall_reg':
+        preferredIds = ['onegaishimasu', 'kuyakusho', 'juminhyo', 'hokensho'];
+        break;
+      case 'place_visit':
+        preferredIds =
+          modal.place === 'cafe'
+            ? ['koohii', 'konnichiwa', 'shinpuru', 'wafuu']
+            : ['ohayou', 'otsukaresama', 'waremono', 'kakunin'];
+        break;
+      default:
+        this.currentInteractionSpots = [];
+        return;
+    }
+
+    if (preferredIds && !sameModalReopen) {
+      this.currentInteractionSpots = recordInteractionVocab(this.state, preferredIds, 2);
+      saveGame(this.state);
+    }
+  }
+
   public openModal(modal: ActiveModal): void {
+    const prevType = this.activeModal?.type ?? null;
     this.stopCashierTimer();
     this.stopRamenTimer();
     this.monologueText = null;
     this.confirmResetPending = false;
+    this.attachInteractionVocab(modal, prevType);
     this.activeModal = modal;
     cozyAudio.playTap();
     this.render();
@@ -194,12 +360,16 @@ export class GameUI {
             cozyAudio.playAwkward();
             this.showToast('Energi terlalu rendah (<25%)! Pulang tidur di Futon atau beli minuman.');
           } else {
-            const parcels = [...PARCEL_POOL].sort(() => Math.random() - 0.5).slice(0, 4);
+            const shuffled = [...PARCEL_POOL].sort(() => Math.random() - 0.5);
+            const extra = shuffled[Math.floor(Math.random() * shuffled.length)];
+            const parcels = [...shuffled, extra];
             this.openModal({
               type: 'parcel_sort',
               parcels,
               index: 0,
               correctCount: 0,
+              combo: 0,
+              maxCombo: 0,
               translatedCurrent: false,
               lastFeedback: null,
             });
@@ -228,7 +398,17 @@ export class GameUI {
           this.openModal({ type: 'place_visit', place: 'cafe' });
         }
         break;
-      case 'park':
+      case 'park': {
+        const parkBondEv = getNpcAvailableBondEvent(s, 'kenji') ?? getNpcAvailableBondEvent(s, 'hana');
+        if (parkBondEv) {
+          this.openModal({
+            type: 'story_event',
+            event: parkBondEv,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
         if (s.visitedParkToday) {
           cozyAudio.playTap();
           this.callbacks.onBubble('Kenji melambai di taman! 👋');
@@ -244,6 +424,7 @@ export class GameUI {
           });
         }
         break;
+      }
       case 'clinic':
         this.openModal({
           type: 'story_event',
@@ -291,6 +472,7 @@ export class GameUI {
           this.showToast(cat.purrText);
         }
         this.callbacks.onBubble(`Halo ${cat.name}! 🐈`);
+        this.emitFloat(`♥♥♥ ${cat.name}!`, '#d8556a');
         this.render();
         break;
       }
@@ -311,9 +493,20 @@ export class GameUI {
         if (lm) this.handleTownLandmark(lm);
         break;
       }
-      case 'warehouse_sato':
+      case 'warehouse_sato': {
+        const careerEv = getPendingCareerStoryEvent(s);
+        if (careerEv && careerEv.pathFilter === 'pekerja') {
+          this.openModal({ type: 'story_event', event: careerEv, translated: false, advanceSlotOnClose: false });
+          break;
+        }
+        const mentorBond = getNpcAvailableBondEvent(s, 'mentor');
+        if (mentorBond && s.path === 'pekerja') {
+          this.openModal({ type: 'story_event', event: mentorBond, translated: false, advanceSlotOnClose: false });
+          break;
+        }
         this.openModal({ type: 'place_visit', place: 'warehouse' });
         break;
+      }
       case 'warehouse_signs':
         cozyAudio.playSuccess();
         learnVocab(s, 'waremono');
@@ -330,9 +523,20 @@ export class GameUI {
         if (lm) this.handleTownLandmark(lm);
         break;
       }
-      case 'cafe_bar':
+      case 'cafe_bar': {
+        const careerEv = getPendingCareerStoryEvent(s);
+        if (careerEv && careerEv.pathFilter === 'freelance') {
+          this.openModal({ type: 'story_event', event: careerEv, translated: false, advanceSlotOnClose: false });
+          break;
+        }
+        const mentorBond = getNpcAvailableBondEvent(s, 'mentor');
+        if (mentorBond && s.path === 'freelance') {
+          this.openModal({ type: 'story_event', event: mentorBond, translated: false, advanceSlotOnClose: false });
+          break;
+        }
         this.openModal({ type: 'place_visit', place: 'cafe' });
         break;
+      }
       case 'cafe_books':
         cozyAudio.playSuccess();
         learnVocab(s, 'shinpuru');
@@ -397,6 +601,15 @@ export class GameUI {
         this.render();
         break;
       case 'station_map':
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.station_tourist.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.station_tourist,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
         cozyAudio.playSuccess();
         learnVocab(s, 'deguchi');
         learnVocab(s, 'norikae');
@@ -408,6 +621,15 @@ export class GameUI {
         this.render();
         break;
       case 'station_ekiin':
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.station_tourist.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.station_tourist,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
         cozyAudio.playSuccess();
         learnVocab(s, 'deguchi');
         learnVocab(s, 'sumimasen');
@@ -461,8 +683,17 @@ export class GameUI {
         this.render();
         break;
 
-      // === 5 NEW BUILDINGS (ORDINARY GUARDING NPCs, NO STORY) ===
+      // === 5 BUILDINGS WITH ICONIC SIDE STORIES ===
       case 'bookstore_browse':
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.bookstore_manga.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.bookstore_manga,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
         cozyAudio.playSuccess();
         learnVocab(s, 'osusume');
         applyStatDelta(s, { bahasaXp: 6, mental: 4 });
@@ -472,11 +703,32 @@ export class GameUI {
         this.render();
         break;
       case 'bookstore_staff':
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.bookstore_manga.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.bookstore_manga,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
         cozyAudio.playTap();
         this.showToast('Staf Toko Buku: "Irasshaimase! Silakan lihat-lihat buku rekomendasi (おすすめ) di rak sebelah kiri ya."');
         this.callbacks.onBubble('Arigatou gozaimasu! 📖');
         break;
+      case 'bookstore_shop':
+        this.openModal({ type: 'bookstore_shop' });
+        break;
       case 'postoffice_counter':
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.postoffice_letter.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.postoffice_letter,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
         if (s.yen < 120) {
           cozyAudio.playAwkward();
           this.showToast('Saldo kurang — butuh ¥120 untuk prangko kartu pos ke Indonesia.');
@@ -498,17 +750,7 @@ export class GameUI {
         this.render();
         break;
       case 'ramen_order':
-        if (s.yen < 480) {
-          cozyAudio.playAwkward();
-          this.showToast('Saldo kurang — butuh ¥480 untuk semangkuk Shoyu Ramen hangat.');
-        } else {
-          cozyAudio.playSuccess();
-          applyStatDelta(s, { yen: -480, lapar: 65, mental: 12, energi: 6 });
-          saveGame(s);
-          this.showToast('Koki Ramen: "Irasshai!" Shoyu Ramen panas langsung menghangatkan perut! (+65 Kenyang, +12 Mental)');
-          this.callbacks.onBubble('Oishii! Ramen hangatnya mantap! 🍜');
-          this.render();
-        }
+        this.openModal({ type: 'ramen_shop' });
         break;
       case 'ramen_rush':
         if (s.stats.energi < 15) {
@@ -522,29 +764,28 @@ export class GameUI {
         cozyAudio.playSuccess();
         applyStatDelta(s, { bahasaXp: 4 });
         saveGame(s);
-        this.showToast('Membaca papan menu kayu: Shoyu, Miso, dan Shio Ramen! (+4 XP Bahasa)');
+        this.showToast('Membaca papan menu kayu: Shoyu, Miso, Tantanmen, dan Gyoza Panggang! (+4 XP Bahasa)');
         this.callbacks.onBubble('Kelihatan enak semua 🍜');
         this.render();
         break;
       case 'bakery_buy':
-        if (s.yen < 180) {
-          cozyAudio.playAwkward();
-          this.showToast('Saldo kurang — butuh ¥180 untuk membeli Melonpan hangat.');
-        } else {
-          cozyAudio.playSuccess();
-          applyStatDelta(s, { yen: -180, lapar: 30, mental: 8 });
-          saveGame(s);
-          this.showToast('Penjual Roti: "Terima kasih!" Melonpan hangat & renyah dinikmati! (+30 Kenyang, +8 Mental)');
-          this.callbacks.onBubble('Wangi roti manisnya! 🥐');
-          this.render();
-        }
+        this.openModal({ type: 'bakery_shop' });
         break;
       case 'bakery_staff':
         cozyAudio.playTap();
-        this.showToast('Penjual Roti: "Selamat datang! Roti melonpan baru keluar dari oven setiap pagi."');
+        this.showToast('Penjual Roti: "Selamat datang! Roti melonpan & karepan baru keluar dari oven."');
         this.callbacks.onBubble('Wangi banget tokonya! 🍞');
         break;
       case 'sento_bath':
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.sento_rain.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.sento_rain,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
         if (s.yen < 450) {
           cozyAudio.playAwkward();
           this.showToast('Saldo kurang — butuh ¥450 untuk tiket masuk Pemandian Sento.');
@@ -554,13 +795,166 @@ export class GameUI {
           saveGame(s);
           this.showToast('Berendam air panas di Sento (銭湯) menghilangkan pegal! (+35 Energi, +22 Mental, +14 Sehat)');
           this.callbacks.onBubble('Lega banget habis berendam! ♨️');
+          this.emitFloat('♨️ Segar! +35 Energi', '#3b8da8');
           this.render();
         }
         break;
       case 'sento_staff':
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.sento_rain.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.sento_rain,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
         cozyAudio.playTap();
         this.showToast('Penjaga Sento: "Irasshaimase! Bilas badan dulu sebelum masuk bak air panas ya."');
         this.callbacks.onBubble('Siap, terima kasih! ♨️');
+        break;
+      case 'office_reception': {
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.office_dimas.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.office_dimas,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
+        const dimasBondEv = getNpcAvailableBondEvent(s, 'dimas');
+        if (dimasBondEv) {
+          this.openModal({
+            type: 'story_event',
+            event: dimasBondEv,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
+        cozyAudio.playSuccess();
+        learnVocab(s, 'otsukaresama');
+        learnVocab(s, 'keigo');
+        applyStatDelta(s, { bahasaXp: 6, mental: 6, bondDimas: 8 });
+        saveGame(s);
+        this.showToast('Mas Dimas menyapa di lobi: "Semangat terus Ka! Jangan lupa jaga kesehatan!" (+6 XP, +8 Bond Dimas)');
+        this.callbacks.onBubble('Ketemu Mas Dimas di lobi! 🇮🇩');
+        this.render();
+        break;
+      }
+      case 'office_lounge':
+        if (s.yen < 220) {
+          cozyAudio.playAwkward();
+          this.showToast('Saldo kurang — butuh ¥220 untuk kopi dingin dari mesin lounge perkantoran.');
+        } else {
+          cozyAudio.playSuccess();
+          applyStatDelta(s, { yen: -220, energi: 18, mental: 10 });
+          saveGame(s);
+          this.showToast('Menikmati kopi dingin di lounge lantai 1 sambil mengamati karyawan Tokyo! (+18 Energi, +10 Mental)');
+          this.callbacks.onBubble('Suasana kerja profesional ☕🏢');
+          this.render();
+        }
+        break;
+      case 'office_board':
+        cozyAudio.playSuccess();
+        learnVocab(s, 'shikyuu');
+        learnVocab(s, 'otsukaresama');
+        applyStatDelta(s, { bahasaXp: 10, mental: 4 });
+        saveGame(s);
+        this.showToast('Membaca papan etika bisnis Jepang (敬語 & salam Otsukaresama desu) di lobi! (+10 XP Bahasa)');
+        this.callbacks.onBubble('Ilmu etika kantor Jepang! 📋');
+        this.render();
+        break;
+      case 'clothing_shop':
+        this.openModal({ type: 'clothing_shop' });
+        break;
+      case 'clothing_mirror': {
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.boutique_rina.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.boutique_rina,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
+        const rinaBondEv = getNpcAvailableBondEvent(s, 'rina');
+        if (rinaBondEv) {
+          this.openModal({
+            type: 'story_event',
+            event: rinaBondEv,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
+        cozyAudio.playSuccess();
+        learnVocab(s, 'tameguchi');
+        applyStatDelta(s, { mental: 6, bahasaXp: 5, bondRina: 8 });
+        saveGame(s);
+        this.showToast('Rina tersenyum di dekat cermin: "Gaya bajumu makin kece, Raka!" (+6 Mental, +8 Bond Rina)');
+        this.callbacks.onBubble('Ngobrol gaya bareng Rina! 🎨');
+        this.render();
+        break;
+      }
+      case 'furniture_shop':
+        this.openModal({ type: 'furniture_shop' });
+        break;
+      case 'furniture_browse':
+        cozyAudio.playSuccess();
+        learnVocab(s, 'wafuu');
+        learnVocab(s, 'shinpuru');
+        applyStatDelta(s, { mental: 5, bahasaXp: 6 });
+        saveGame(s);
+        this.showToast('Melihat inspirasi desain interior Jepang (和風 · シンプル) di Showroom 3 Lantai! (+6 XP, +5 Mental)');
+        this.callbacks.onBubble('Interior Jepang hangat banget! 🛋️');
+        this.render();
+        break;
+      case 'supermarket_shop':
+        this.openModal({ type: 'supermarket_shop' });
+        break;
+      case 'supermarket_hyakkin':
+        if (!s.seenEvents.includes(SIDE_STORY_EVENTS.supermarket_obaa.id)) {
+          this.openModal({
+            type: 'story_event',
+            event: SIDE_STORY_EVENTS.supermarket_obaa,
+            translated: false,
+            advanceSlotOnClose: false,
+          });
+          break;
+        }
+        cozyAudio.playSuccess();
+        learnVocab(s, 'yasai');
+        applyStatDelta(s, { bahasaXp: 5, mental: 4 });
+        saveGame(s);
+        this.showToast('Pojok 100 Yen (百均): surganya perantau cari alat makan, sabun & buku latihan murah! (+5 XP, +4 Mental)');
+        this.callbacks.onBubble('Serba 100 Yen hemat banget! 🏷️');
+        this.render();
+        break;
+      case 'electronics_shop':
+        this.openModal({ type: 'electronics_shop' });
+        break;
+      case 'electronics_demo':
+        cozyAudio.playSuccess();
+        learnVocab(s, 'osusume');
+        applyStatDelta(s, { bahasaXp: 6, mental: 5 });
+        saveGame(s);
+        this.showToast('Mencoba demo headphone peredam bising & kamera retro di Toko Elektronik Sakura! (+6 XP, +5 Mental)');
+        this.callbacks.onBubble('Suaranya jernih banget! 🎧');
+        this.render();
+        break;
+      case 'bikeshop_shop':
+        this.openModal({ type: 'bikeshop_shop' });
+        break;
+      case 'bikeshop_gear':
+        cozyAudio.playSuccess();
+        learnVocab(s, 'sumimasen');
+        applyStatDelta(s, { bahasaXp: 5, mental: 4 });
+        saveGame(s);
+        this.showToast('Montir Sepeda: "Sepeda Mamachari bikin keliling 3 blok kota 45% lebih cepat — payung bening juga wajib saat hujan!" (+5 XP)');
+        this.callbacks.onBubble('Tips bersepeda di Tokyo! 🚲');
+        this.render();
         break;
     }
   }
@@ -647,7 +1041,7 @@ export class GameUI {
     this.stopRamenTimer();
     const s = this.state;
     const served = this.activeModal.servedCount;
-    const baseYen = 900;
+    const baseYen = 900 + (s.lifeGoal === 'mandiri' ? 250 : 0);
     const bowlYen = served * 260;
     const tipYen = this.activeModal.tipYen;
     const totalYen = baseYen + bowlYen + tipYen;
@@ -744,7 +1138,7 @@ export class GameUI {
         <button class="cat-hotspot" data-action="pet-cat" aria-label="Elus kucing oren di pagar balkon" title="Elus si kucing oren 🐾"></button>
 
         <div class="title-top">
-          <div class="badge-proto">v0.9 · Sentuhan Hangat, 6 Mini-Game Taktil & 13 Interior · Episode Jepang</div>
+          <div class="badge-proto">v0.19 · Ringan, Taktil & Bikin Betah — 44 Cerita, 13 Bond NPC, 10 Prestasi & 90 Kosakata</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-sm" data-action="toggle-bgm">${this.state.bgmEnabled ? '🎵 BGM: Hidup' : '🎵 BGM: Mati'}</button>
             <button class="btn btn-sm" data-action="toggle-sound">${this.state.soundEnabled ? '🔊 SFX: Hidup' : '🔇 SFX: Mati'}</button>
@@ -755,8 +1149,8 @@ export class GameUI {
           <span class="title-jp-stamp">日本での第一歩 · MERANTAU SIMULATOR</span>
           <h1>Merantau: Hari Pertama di Jepang</h1>
           <p>
-            Simulasi kehidupan perantau dengan bahasa lokal dari nol. Jalani rute <strong>Pekerja</strong> atau
-            <strong>Freelance</strong>, bantu <strong>Jam Ramai Ramen</strong>, racik warna Jepang, temui <strong>4 Kucing Sakura</strong>, dan kuasai <strong>60 kosakata Jepang nyata</strong>.
+            Simulasi kehidupan perantau dengan bahasa lokal dari nol. Pilih rute <strong>Pekerja</strong> atau
+            <strong>Freelance</strong> + <strong>Impian Rantau</strong>, jalani <strong>44 event cerita</strong> bersama <strong>6 NPC berelasi</strong>, mainkan <strong>minigame taktil</strong>, jelajahi <strong>19 gedung kota</strong>, dan kuasai <strong>90 kosakata Jepang nyata</strong>.
           </p>
           <div class="title-actions">
             <button class="btn btn-primary" data-action="start-new">▶ Mulai Baru</button>
@@ -805,37 +1199,59 @@ export class GameUI {
   }
 
   private renderPathSelectModal(): string {
-    const sel = this.selectedPathDraft;
+    const sel = this.selectedPathDraft === 'belum_pilih' ? 'pekerja' : this.selectedPathDraft;
+    const goal = this.selectedGoalDraft;
     return `
       <div class="modal-backdrop">
-        <div class="parchment-modal">
+        <div class="parchment-modal" style="max-width:650px;">
           <div class="modal-header">
             <div>
-              <h2>${this.state.playerName} mau menempuh jalur apa?</h2>
-              <p class="modal-subtitle">Masing-masing punya minigame, cerita mentor, dan ritme penghasilan berbeda. Bisa diubah nanti lewat Laptop.</p>
+              <h2>Mulai Kehidupan ${this.state.playerName} di Tokyo 🇯🇵</h2>
+              <p class="modal-subtitle">Pilih gaya awalmu — tenang, kamu <strong>bebas eksplorasi</strong> dan bisa mengganti jalur kapan saja!</p>
             </div>
           </div>
 
+          <h3 style="margin:0 0 8px;font-size:14px;">1. Gaya Kerja Awal</h3>
           <div class="cards-grid-2">
-            <button class="choice-card ${sel === 'pekerja' ? 'selected' : ''}" data-action="pick-path" data-path="pekerja">
-              <div class="choice-card-icon">📦</div>
-              <h3>Jalur Pekerja (Shift Gudang)</h3>
-              <p>Menyortir paket bertulisan Kanji bersama <strong>Senpai Sato</strong>. Gaji stabil tiap shift dan peluang tanggung jawab baru.</p>
-              <div class="choice-tag">Minigame Sortir 4 Paket · Gaji Stabil</div>
+            <button class="choice-card ${sel === 'pekerja' ? 'selected' : ''}" data-action="pick-path" data-path="pekerja" style="padding:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:24px;">📦</span>
+                <span class="choice-tag" style="margin:0;">Gaji Stabil · Mudah</span>
+              </div>
+              <h3 style="margin:6px 0 4px;">Jalur Pekerja (Shift Gudang)</h3>
+              <p style="font-size:12.5px;margin:0;">Sortir paket bersama <strong>Senpai Sato</strong> — ritme jelas & cocok buat pemula.</p>
             </button>
 
-            <button class="choice-card ${sel === 'freelance' ? 'selected' : ''}" data-action="pick-path" data-path="freelance">
-              <div class="choice-card-icon">💻</div>
-              <h3>Jalur Freelance (Kreatif)</h3>
-              <p>Menyusun desain & proyek dari brief bahasa Jepang milik <strong>Ibu Tanaka</strong> & klien lokal. Jam fleksibel dengan bayaran tinggi.</p>
-              <div class="choice-tag">Minigame Susun Brief · Bayaran Besar</div>
+            <button class="choice-card ${sel === 'freelance' ? 'selected' : ''}" data-action="pick-path" data-path="freelance" style="padding:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:24px;">💻</span>
+                <span class="choice-tag" style="margin:0;">Fleksibel · Bayaran Tinggi</span>
+              </div>
+              <h3 style="margin:6px 0 4px;">Jalur Freelance (Kreatif)</h3>
+              <p style="font-size:12.5px;margin:0;">Kerjakan brief desain di kafe <strong>Ibu Tanaka</strong> dengan jam super santai.</p>
             </button>
           </div>
 
+          <h3 style="margin:14px 0 8px;font-size:14px;">2. Fokus Impian Rantau (夢 · Bonus Pasif Aktif)</h3>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:9px;">
+            ${LIFE_GOAL_DEFS.map(
+              (g) => `
+              <button class="choice-card ${goal === g.id ? 'selected' : ''}" data-action="pick-goal" data-goal="${g.id}" style="padding:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:20px;">${g.icon}</span>
+                  <span style="font-size:10.5px;font-weight:800;color:var(--teal);">${g.jpStamp}</span>
+                </div>
+                <h3 style="font-size:13.5px;margin:4px 0 3px;">${g.title}</h3>
+                <div class="choice-tag" style="font-size:11px;margin:0;">✨ ${g.perkText}</div>
+              </button>
+            `
+            ).join('')}
+          </div>
+
           <div class="modal-footer">
-            <span style="font-size:12.5px;color:var(--ink-soft);">Sewa kamar pertama (家賃 ¥${this.state.rentAmount.toLocaleString('id-ID')}) jatuh tempo Hari ${this.state.rentDueDay}.</span>
-            <button class="btn btn-primary" data-action="confirm-path" ${sel === 'belum_pilih' ? 'disabled' : ''}>
-              ${sel === 'belum_pilih' ? 'Pilih salah satu dulu' : 'Mulai Hari Pertama →'}
+            <span style="font-size:12px;color:var(--ink-soft);">💡 Di dalam game ada <strong>Kompas Saran</strong> opsional supaya kamu tak pernah bingung!</span>
+            <button class="btn btn-primary" data-action="confirm-path">
+              Mulai Hari Pertama →
             </button>
           </div>
         </div>
@@ -843,9 +1259,77 @@ export class GameUI {
     `;
   }
 
+  private getLandmarkStoryAlertCount(): number {
+    const s = this.state;
+    let count = getAvailableBondEvents(s).length;
+    if (getPendingCareerStoryEvent(s)) count += 1;
+    Object.values(SIDE_STORY_EVENTS).forEach((ev) => {
+      if (!s.seenEvents.includes(ev.id)) count += 1;
+    });
+    return count;
+  }
+
   private getTodayNotepadTasks(): { icon: string; text: string; target: string }[] {
     const s = this.state;
     const tasks: { icon: string; text: string; target: string }[] = [];
+    const careerEv = getPendingCareerStoryEvent(s);
+    if (careerEv) {
+      tasks.push({
+        icon: '❗',
+        text: s.path === 'freelance' ? 'Cerita Freelance: Kafe' : 'Cerita Pekerja: Gudang',
+        target: `career:${careerEv.id}`,
+      });
+    }
+    const readyBonds = getAvailableBondEvents(s);
+    if (readyBonds.length > 0) {
+      const bEv = readyBonds[0];
+      const npcShort: Record<string, string> = {
+        kenji: 'Kenji',
+        dimas: 'Mas Dimas',
+        rina: 'Rina',
+        hana: 'Obaachan Hana',
+        mentor: s.path === 'freelance' ? 'Ibu Tanaka' : 'Senpai Sato',
+        ibu: 'Ibu',
+      };
+      tasks.push({
+        icon: '❗',
+        text: `Cerita Relasi: ${npcShort[bEv.bondNpc ?? ''] ?? 'NPC'} Lv.${bEv.bondTier ?? 2}`,
+        target: `bond:${bEv.id}`,
+      });
+    }
+
+    const hira = getStageLessonStats(s, 'hiragana');
+    const kata = getStageLessonStats(s, 'katakana');
+    const kanji = getStageLessonStats(s, 'kanji');
+    const needReview = getNeedsReviewVocabIds(s).length;
+
+    // Progressive Script Learning Track (Hiragana -> Katakana -> Kanji)
+    if (!hira.completed) {
+      tasks.push({
+        icon: 'あ',
+        text: `Belajar Hiragana (${hira.done}/${hira.total})`,
+        target: 'open_script_track',
+      });
+    } else if (!kata.completed) {
+      tasks.push({
+        icon: 'ア',
+        text: `Belajar Katakana (${kata.done}/${kata.total})`,
+        target: 'open_script_track',
+      });
+    } else if (!kanji.completed) {
+      tasks.push({
+        icon: '漢',
+        text: `Belajar Kanji Dasar (${kanji.done}/${kanji.total})`,
+        target: 'open_script_track',
+      });
+    } else if (needReview > 0) {
+      tasks.push({
+        icon: '🃏',
+        text: `Review Flashcard (${needReview} kata)`,
+        target: 'open_flashcard_recent',
+      });
+    }
+
     if (!s.workedToday) {
       tasks.push({
         icon: s.path === 'pekerja' ? '📦' : '💻',
@@ -868,6 +1352,133 @@ export class GameUI {
     return tasks.slice(0, 3);
   }
 
+  private getGentleCompass(): {
+    icon: string;
+    tag: string;
+    text: string;
+    ctaLabel: string;
+    target: string;
+  } {
+    const s = this.state;
+    const hira = getStageLessonStats(s, 'hiragana');
+    const kata = getStageLessonStats(s, 'katakana');
+    const readyBonds = getAvailableBondEvents(s);
+    const workTarget = s.path === 'freelance' ? 'town_cafe' : 'town_warehouse';
+    const workLabel = s.path === 'freelance' ? 'Kafe Ibu Tanaka' : 'Gudang Senpai Sato';
+
+    // 1. Urgent comfort needs (gentle, never punishing)
+    if (s.stats.energi <= 26) {
+      return {
+        icon: '🛏️',
+        tag: 'Istirahat',
+        text: `Energi tinggal ${s.stats.energi}% — yuk pulang rebahan di Futon biar segar lagi!`,
+        ctaLabel: '🏠 Pulang Tidur',
+        target: 'room_futon',
+      };
+    }
+    if (s.stats.lapar <= 36) {
+      const hasFood = s.inventory.some((i) => i.qty > 0);
+      return hasFood
+        ? {
+            icon: '🍙',
+            tag: 'Makan',
+            text: 'Perut mulai lapar — kamu punya stok makanan di dapur kamar!',
+            ctaLabel: '🍚 Buka Dapur',
+            target: 'room_kitchen',
+          }
+        : {
+            icon: '🏪',
+            tag: 'Makan',
+            text: 'Perut mulai lapar — mampir ke Konbini beli bekal hemat yuk!',
+            ctaLabel: '🏪 Ke Konbini',
+            target: 'town_konbini',
+          };
+    }
+
+    // 2. Super gentle Day-1 opening (first Hiragana lesson -> step outside into town)
+    if (s.day === 1 && hira.done === 0) {
+      return {
+        icon: 'あ',
+        tag: 'Langkah 1',
+        text: 'Baru tiba di Tokyo! Coba 1 pelajaran Hiragana singkat dulu (1 menit) atau langsung keluar jalan-jalan.',
+        ctaLabel: '▶ Mulai Hiragana',
+        target: 'open_script_track',
+      };
+    }
+    if (s.day === 1 && s.location === 'room' && !s.workedToday && hira.done >= 1) {
+      return {
+        icon: '🚪',
+        tag: 'Langkah 2',
+        text: 'Keren! Sekarang yuk keluar kamar melihat Lingkungan Sakura atau mampir kerja pertama.',
+        ctaLabel: '🚪 Keluar ke Kota',
+        target: 'walk_door',
+      };
+    }
+
+    // 3. Ready NPC Bond Story
+    if (readyBonds.length > 0) {
+      const bEv = readyBonds[0];
+      return {
+        icon: '❗',
+        tag: 'Cerita Spesial',
+        text: `Ada cerita relasi baru terbuka: ${bEv.title.replace(/^Cerita Relasi /, '')}!`,
+        ctaLabel: '▶ Buka Cerita',
+        target: `bond:${bEv.id}`,
+      };
+    }
+
+    // 4. Night rhythm: discount hunting or sleep to next day
+    if (s.timeBlock === 'malam') {
+      return {
+        icon: '🌙',
+        tag: 'Ritme Malam',
+        text: 'Malam di Sakura! Diskon Konbini 割引 -30% sedang aktif, atau pulang tidur untuk lanjut ke Hari besok.',
+        ctaLabel: '🛏️ Pulang Tidur',
+        target: 'room_futon',
+      };
+    }
+
+    // 5. Daily work suggestion (gentle income safety for rent)
+    if (!s.workedToday) {
+      return {
+        icon: s.path === 'freelance' ? '💻' : '📦',
+        tag: 'Ritme Hari',
+        text: `Belum kerja hari ini — mampir ke ${workLabel} biar sewa 家賃 Hari ${s.rentDueDay} aman!`,
+        ctaLabel: '▶ Antar Kerja',
+        target: workTarget,
+      };
+    }
+
+    // 6. Optional civic milestone or next script step
+    if (!s.registeredAddress) {
+      return {
+        icon: '🏛️',
+        tag: 'Saran Warga',
+        text: 'Sudah kerja! Sempatkan daftar Domisili (住民票) di Balai Kota buat tunjangan +¥2.000 & diskon klinik.',
+        ctaLabel: '🏛️ Ke Balai Kota',
+        target: 'town_cityhall',
+      };
+    }
+    if (!hira.completed || !kata.completed) {
+      const stageName = !hira.completed ? 'Hiragana' : 'Katakana';
+      return {
+        icon: !hira.completed ? 'あ' : 'ア',
+        tag: 'Belajar Santai',
+        text: `Waktu luang! Lanjut 1 pelajaran ${stageName} atau bebas jalan-jalan & kenalan dengan warga.`,
+        ctaLabel: `▶ Lanjut ${stageName}`,
+        target: 'open_script_track',
+      };
+    }
+
+    return {
+      icon: '🌸',
+      tag: 'Waktu Bebas',
+      text: 'Semua urusan utama aman! Bebas jelajah 19 gedung, belanja, elus kucing, atau review Flashcard.',
+      ctaLabel: '🗺️ Rekomendasi Peta',
+      target: 'open_map',
+    };
+  }
+
   private renderHUD(): string {
     const s = this.state;
     const langInfo = getLanguageLevel(s.stats.bahasaXp);
@@ -876,6 +1487,7 @@ export class GameUI {
     const weatherIcon = s.weather === 'hujan' ? '🌧️' : tInfo.icon;
     const unreadCount = s.messages.filter((m) => m.unread).length;
     const notepadTasks = this.getTodayNotepadTasks();
+    const compass = this.getGentleCompass();
 
     const gauges = [
       { icon: HUD_SVG.hunger, label: 'Lapar', val: s.stats.lapar, color: '#e59a3c' },
@@ -896,17 +1508,15 @@ export class GameUI {
           ? 'HUJAN'
           : 'KAMAR 1K';
 
-    const hintMsg = isTown
-      ? 'Ketuk jalan, jembatan sungai, atau gedung mana pun untuk masuk & eksplorasi kota. Tekan E di depan pintu.'
-      : buildingDef
-        ? `Di dalam ${buildingDef.name} (${buildingDef.jpName}). Ketuk objek/NPC untuk berinteraksi, atau pintu untuk keluar ke kota.`
-        : s.tutorialStep === 0
-          ? 'Ketuk lingkaran kuning di lantai atau tekan WASD untuk berjalan.'
-          : s.tutorialStep === 1
-            ? 'Ketuk furnitur (Meja, Dapur, Papan, Pintu keluar ke Kota) atau tekan E saat dekat.'
-            : s.weather === 'hujan'
-              ? `🌧️ Hari hujan di Tokyo · Sewa 家賃 ¥${s.rentAmount.toLocaleString('id-ID')} jatuh tempo Hari ${s.rentDueDay}.`
-              : `Sewa 家賃 ¥${s.rentAmount.toLocaleString('id-ID')} (Hari ${s.rentDueDay}) · Jalur: ${s.path === 'pekerja' ? 'Pekerja' : 'Freelance'}.`;
+    // Gentle Progressive Disclosure: Minute-1 on Day 1 inside room stays calm & uncluttered
+    // Notepad, Jurnal & Peta smoothly reveal once the player completes 1 lesson OR steps outside!
+    const isDay1Opening =
+      s.day === 1 &&
+      s.location === 'room' &&
+      s.scriptProgress.hiraganaLessonsDone.length === 0 &&
+      s.learnedVocab.length <= 4 &&
+      !s.workedToday;
+    const readyBondCount = getAvailableBondEvents(s).length;
 
     return `
       <div class="hud-top">
@@ -921,7 +1531,7 @@ export class GameUI {
           <div class="hud-status-stack">
             <div class="hud-money-row">
               <div class="yen-pill">${HUD_SVG.yen} ¥${s.yen.toLocaleString('id-ID')}</div>
-              <button class="lang-pill" data-action="open-vocab" title="Buka Buku Kosakata Jepang">
+              <button class="lang-pill" data-action="open-vocab" title="Buka Kurikulum Aksara & Flashcard">
                 🇯🇵 Lv.${langInfo.level} · ${s.learnedVocab.length}/${JP_VOCAB_LIST.length} kata
               </button>
             </div>
@@ -940,6 +1550,7 @@ export class GameUI {
         </div>
 
         <div class="hud-right" style="align-items:flex-start;">
+          <button class="btn btn-icon" data-action="open-flow-guide" title="Panduan Alur & Ritme Santai">🧭</button>
           <button class="btn btn-icon" data-action="toggle-bgm" title="${s.bgmEnabled ? 'Matikan Musik Cozy' : 'Nyalakan Musik Cozy'}">${s.bgmEnabled ? '🎵' : '🎶'}</button>
           <button class="btn btn-icon" data-action="toggle-sound" title="Suara SFX">${s.soundEnabled ? '🔊' : '🔇'}</button>
           <div style="display:flex;flex-direction:column;align-items:flex-end;">
@@ -954,12 +1565,14 @@ export class GameUI {
               </div>
             </div>
             ${
-              s.screen === 'playing'
+              s.screen === 'playing' && !isDay1Opening
                 ? `<div class="notepad-card">
-                    <button class="notepad-head" data-action="toggle-notepad">
-                      <span>📝 Hari ini</span>
-                      <span>${this.notepadCollapsed ? '▸' : '▾'}</span>
-                    </button>
+                    <div class="notepad-head-row">
+                      <button class="notepad-head" data-action="toggle-notepad" style="flex:1;">
+                        <span>📝 Hari ini ${s.workedToday ? '· ✓ Kerja' : ''}</span>
+                        <span>${this.notepadCollapsed ? '▸' : '▾'}</span>
+                      </button>
+                    </div>
                     ${
                       this.notepadCollapsed
                         ? ''
@@ -990,18 +1603,38 @@ export class GameUI {
       }
 
       <div class="hud-bottom">
-        <div class="hint-banner">
-          <span>${isTown ? '🗺️' : buildingDef ? '🏢' : '💡'}</span>
-          <span>${hintMsg}</span>
-        </div>
+        ${
+          this.compassMinimized
+            ? `<button class="btn btn-sm compass-mini-pill" data-action="toggle-compass" title="Tampilkan Kompas Saran Langkah">
+                🧭 Saran: ${compass.tag} ▸
+              </button>`
+            : `<div class="compass-card">
+                <span class="compass-tag">${compass.icon} ${compass.tag}</span>
+                <span class="compass-text">${compass.text}</span>
+                <button class="btn btn-sm btn-primary compass-action-btn" data-action="compass-go" data-target="${compass.target}">
+                  ${compass.ctaLabel}
+                </button>
+                <button class="compass-min-btn" data-action="toggle-compass" title="Sembunyikan saran (Mode Bebas Penuh)" aria-label="Sembunyikan Kompas">−</button>
+              </div>`
+        }
 
         <div class="dock-actions">
           <button class="btn btn-sm" data-action="open-phone">
             📱 Ponsel ${unreadCount > 0 ? `<span class="unread-dot">${unreadCount}</span>` : ''}
           </button>
-          <button class="btn btn-sm" data-action="open-vocab">📖 Kosakata</button>
-          <button class="btn btn-sm" data-action="open-diary">📔 Jurnal</button>
-          <button class="btn btn-sm" data-action="open-town-map">🗺️ Peta</button>
+          <button class="btn btn-sm" data-action="open-vocab">📖 Belajar</button>
+          ${
+            !isDay1Opening
+              ? `
+                <button class="btn btn-sm" data-action="open-diary">
+                  📔 Jurnal ${readyBondCount > 0 ? `<span class="unread-dot" style="background:#ffbe3b;color:#5c190c;">!</span>` : ''}
+                </button>
+                <button class="btn btn-sm" data-action="open-town-map">
+                  🗺️ Peta ${this.getLandmarkStoryAlertCount() > 0 ? `<span class="unread-dot" style="background:#ffbe3b;color:#5c190c;">!</span>` : ''}
+                </button>
+              `
+              : ''
+          }
           ${
             isTown
               ? `<button class="btn btn-sm btn-primary" data-action="go-home">🏠 Masuk Kamar</button>`
@@ -1017,6 +1650,22 @@ export class GameUI {
   private renderActiveModal(): string {
     const m = this.activeModal;
     if (!m) return '';
+    const html = this.renderActiveModalContent(m);
+    if (
+      this.currentInteractionSpots.length > 0 &&
+      m.type !== 'story_event' &&
+      m.type !== 'event_notice'
+    ) {
+      const strip = renderInteractionVocabStripHTML(this.currentInteractionSpots);
+      if (html.includes('<div class="modal-footer">')) {
+        return html.replace('<div class="modal-footer">', `${strip}\n          <div class="modal-footer">`);
+      }
+      return html.replace(/<\/div>\s*<\/div>\s*$/, `${strip}\n        </div>\n      </div>`);
+    }
+    return html;
+  }
+
+  private renderActiveModalContent(m: NonNullable<ActiveModal>): string {
     switch (m.type) {
       case 'futon':
         return this.renderFutonModal();
@@ -1044,10 +1693,28 @@ export class GameUI {
         return this.renderVocabModal();
       case 'diary':
         return this.renderDiaryModal();
+      case 'flow_guide':
+        return this.renderFlowGuideModal();
       case 'code_import':
         return this.renderCodeImportModal();
       case 'konbini_shop':
         return this.renderKonbiniShopModal(m.translated);
+      case 'clothing_shop':
+        return this.renderClothingShopModal();
+      case 'furniture_shop':
+        return this.renderFurnitureShopModal();
+      case 'supermarket_shop':
+        return this.renderSupermarketModal();
+      case 'electronics_shop':
+        return this.renderGadgetShopModal('electronics');
+      case 'bikeshop_shop':
+        return this.renderGadgetShopModal('bikeshop');
+      case 'bakery_shop':
+        return this.renderInstantMenuShopModal('bakery');
+      case 'ramen_shop':
+        return this.renderInstantMenuShopModal('ramen');
+      case 'bookstore_shop':
+        return this.renderInstantMenuShopModal('bookstore');
       case 'konbini_cashier':
         return renderKonbiniCashierHTML(this.state, m);
       case 'parcel_sort':
@@ -1056,6 +1723,10 @@ export class GameUI {
         return renderFreelanceBuilderHTML(this.state, m);
       case 'flashcard_quiz':
         return renderFlashcardQuizHTML(m);
+      case 'flashcard_review':
+        return renderFlashcardReviewHTML(this.state, m);
+      case 'script_lesson':
+        return renderScriptLessonHTML(this.state, m);
       case 'ramen_rush':
         return renderRamenRushHTML(this.state, m);
       case 'color_mix':
@@ -1065,13 +1736,19 @@ export class GameUI {
       case 'event_notice':
         return `
           <div class="modal-backdrop">
-            <div class="parchment-modal" style="max-width:480px;">
+            <div class="parchment-modal" style="max-width:520px;">
               <div class="modal-header">
                 <h2>${m.icon} ${m.title}</h2>
+                <button class="btn btn-sm" data-action="close-notice">✕</button>
               </div>
               <p style="font-size:15px;line-height:1.6;">${m.body}</p>
+              ${m.vocabSpots && m.vocabSpots.length > 0 ? renderInteractionVocabStripHTML(m.vocabSpots, '2 Kata Baru / Aktif di Interaksi Ini') : ''}
               <div class="modal-footer">
-                <span></span>
+                ${
+                  m.vocabSpots && m.vocabSpots.length > 0
+                    ? `<button class="btn btn-sm btn-sage" data-action="open-flashcard-review" data-vocab-ids="${m.vocabSpots.map((s) => s.entry.id).join(',')}">🃏 Review Flashcard</button>`
+                    : '<span></span>'
+                }
                 <button class="btn btn-primary" data-action="close-notice">Mengerti</button>
               </div>
             </div>
@@ -1107,6 +1784,17 @@ export class GameUI {
     const lang = getLanguageLevel(this.state.stats.bahasaXp);
     const hasPoster = this.state.decorUnlocked.includes('poster');
     const rank = getCareerRankInfo(this.state.path, this.state.workCount);
+    const hira = getStageLessonStats(this.state, 'hiragana');
+    const kata = getStageLessonStats(this.state, 'katakana');
+    const kanji = getStageLessonStats(this.state, 'kanji');
+    const stageSummary = !hira.completed
+      ? `Tahap 1: Hiragana (${hira.done}/${hira.total})`
+      : !kata.completed
+        ? `Tahap 2: Katakana (${kata.done}/${kata.total})`
+        : !kanji.completed
+          ? `Tahap 3: Kanji Dasar (${kanji.done}/${kanji.total})`
+          : 'Semua Aksara Lulus ✅';
+    const needReview = getNeedsReviewVocabIds(this.state).length;
     return `
       <div class="modal-backdrop">
         <div class="parchment-modal">
@@ -1123,10 +1811,16 @@ export class GameUI {
           </div>
 
           <div class="option-list">
-            <button class="btn btn-primary option-btn" data-action="start-flashcard">
-              🃏 Latihan Flashcard Bahasa Jepang — 3 Soal (+15–30 XP Bahasa, buka kosakata, -10 Energi)
+            <button class="btn btn-primary option-btn" data-action="open-script-track">
+              🔤 Kurikulum Aksara (Hiragana → Katakana → Kanji) · <strong>${stageSummary}</strong>
             </button>
-            <button class="btn btn-sage option-btn" data-action="start-color-mix">
+            <button class="btn btn-sage option-btn" data-action="open-flashcard-review" data-deck="learning">
+              🃏 Review Flashcard Kosakata Bertahap (${needReview} kata aktif — balik kartu & hilangkan arti!)
+            </button>
+            <button class="btn option-btn" data-action="start-flashcard">
+              🧠 Kuis Cepat Flashcard — 3 Soal (+15–30 XP Bahasa, buka kosakata, -10 Energi)
+            </button>
+            <button class="btn option-btn" data-action="start-color-mix">
               🎨 Racik Warna Tema Jepang (Mini-Game 5 Botol · ¥1.200–¥2.400, +12 XP, +6 Mental)
             </button>
             <button class="btn option-btn" data-action="study-jp">
@@ -1211,22 +1905,25 @@ export class GameUI {
   private renderBoardModal(): string {
     const s = this.state;
     const daysLeft = Math.max(0, s.rentDueDay - s.day + 1);
-    const mentorName = s.path === 'freelance' ? 'Ibu Tanaka (Klien Kafe)' : 'Senpai Sato (Gudang)';
     const rank = getCareerRankInfo(s.path, s.workCount);
     const streakBonus = getStreakBonusYen(s.workStreak);
+    const goalDef = LIFE_GOAL_DEFS.find((g) => g.id === s.lifeGoal) ?? LIFE_GOAL_DEFS[0];
+    const goalDone = isLifeGoalCompleted(s);
+    const milestones = getUnlockedMilestones(s);
+    const readyBonds = getAvailableBondEvents(s).length;
 
     return `
       <div class="modal-backdrop">
-        <div class="parchment-modal">
+        <div class="parchment-modal" style="max-width:620px;">
           <div class="modal-header">
             <div>
-              <h2>📌 Papan Tagihan, Karier, Relasi & Dekorasi</h2>
-              <p class="modal-subtitle">Evaluasi Bab 1 pada Hari 15 · Kiriman ke Ibu (仕送り): ¥${s.totalRemittedYen.toLocaleString('id-ID')}</p>
+              <h2>📌 Papan Kamar: Tagihan, Karier & Dekorasi</h2>
+              <p class="modal-subtitle">Sewa 家賃: ${daysLeft} hari lagi · Kiriman Ibu: ¥${s.totalRemittedYen.toLocaleString('id-ID')} · 🛋️ ${s.decorUnlocked.length}/${DECOR_CATALOG.length} Dekor</p>
             </div>
             <button class="btn btn-sm" data-action="close-modal">✕</button>
           </div>
 
-          <div class="jp-dialogue-box">
+          <div class="jp-dialogue-box" style="margin-bottom:8px;">
             <div class="jp-speaker">Kertas Tagihan Apartemen</div>
             <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
               ${formatVocabChipHTML(s, 'yachin')}
@@ -1236,48 +1933,41 @@ export class GameUI {
             </div>
           </div>
 
-          <div class="rank-banner">
+          ${
+            s.postChapterMode
+              ? `<div class="rank-banner" style="background:linear-gradient(135deg,#e8f6ff 0%,#d7ecff 100%);">
+                  <strong>🌟 Mode Kolektor Pasca-Bab 1 (Hari ${s.day})</strong>
+                  <div style="font-size:12px;margin-top:4px;color:var(--ink-soft);">
+                    🏆 ${milestones.length}/${MILESTONE_DEFS.length} Prestasi ·
+                    ❤️ ${s.seenEvents.filter((id) => id.startsWith('bond_')).length}/${NPC_BOND_EVENTS.length} Bond ·
+                    🎓 ${Number(s.scriptProgress.hiraganaDone) + Number(s.scriptProgress.katakanaDone) + Number(s.scriptProgress.kanjiDone)}/3 Aksara ·
+                    ✓ ${getMasteredVocabCount(s)}/${JP_VOCAB_LIST.length} Kata Hafal
+                  </div>
+                </div>`
+              : ''
+          }
+
+          <div class="rank-banner" style="margin-bottom:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-              <span>🏅 <strong>Jenjang Karier: Rank ${rank.rank} — ${rank.label}</strong> (${rank.jpTitle})</span>
-              <span style="font-weight:900;color:var(--sage);">Bonus: +¥${rank.bonusYen.toLocaleString('id-ID')}/kerja</span>
+              <span>🏅 <strong>Rank ${rank.rank} — ${rank.label}</strong> (${rank.jpTitle})</span>
+              <span style="font-weight:900;color:var(--sage);">+¥${rank.bonusYen.toLocaleString('id-ID')}/kerja</span>
             </div>
             <div style="font-size:12px;margin-top:4px;color:var(--ink-soft);">
-              Total selesai: <strong>${s.workCount}×</strong>${rank.nextCount ? ` (butuh ${rank.nextCount}× untuk Rank ${rank.rank + 1})` : ' (Rank Maksimal Bab 1!)'} ·
-              Streak: <strong>${s.workStreak} hari</strong>${streakBonus > 0 ? ` (+¥${streakBonus.toLocaleString('id-ID')} bonus konsistensi)` : ''}
+              ${goalDef.icon} Impian: <strong>${goalDef.title}</strong> (${goalDone ? '✅ Tercapai' : goalDef.targetText}) ·
+              Streak: <strong>${s.workStreak} hari</strong>${streakBonus > 0 ? ` (+¥${streakBonus.toLocaleString('id-ID')})` : ''}
             </div>
           </div>
 
-          <h3 style="margin:10px 0 6px;font-size:15px;">📋 Jurnal Misi Bab 1 (Menuju Ending Terbaik)</h3>
-          <div class="jp-dialogue-box" style="padding:10px 14px;font-size:13.5px;line-height:1.7;">
-            <div>${s.registeredAddress ? '✅' : '⬜'} Daftar Domisili (住民票) & Asuransi (保険証) di <strong>Balai Kota</strong></div>
-            <div>${s.hasIcCard ? '✅' : '⬜'} Buat Kartu IC Kereta (切符) di <strong>Stasiun Sakura</strong></div>
-            <div>${s.learnedVocab.length >= 20 ? '✅' : '⬜'} Kumpulkan minimal 20 kosakata Jepang (${s.learnedVocab.length}/20)</div>
-            <div>${s.totalRemittedYen >= 3000 ? '✅' : '⬜'} Kirim uang pertama (仕送り ¥3.000) ke Ibu di Indonesia</div>
-            <div>${s.bonds.kenji >= 45 ? '✅' : '⬜'} Akrab dengan Kenji di Taman Sakura (${s.bonds.kenji}/45)</div>
-            <div>${rank.rank >= 2 ? '✅' : '⬜'} Naik ke minimal Rank 2 Karier (${s.workCount}/3 kali kerja)</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0 12px;padding:8px 10px;background:#fff7e8;border:1.8px dashed var(--ink);border-radius:12px;">
+            <span style="font-size:12.5px;font-weight:800;color:var(--ink-soft);">
+              📋 Misi Bab 1, Relasi 6 NPC & 10 Prestasi kini rapi satu pintu di Jurnal!
+            </span>
+            <button class="btn btn-sm btn-primary" data-action="open-diary-goals">
+              📔 Buka Misi & Relasi ${readyBonds > 0 ? `(❗ ${readyBonds})` : '→'}
+            </button>
           </div>
 
-          <h3 style="margin:12px 0 6px;font-size:15px;">🤝 Lingkaran Relasi (4 NPC Utama)</h3>
-          <div class="bond-grid">
-            <div class="bond-card">
-              <div class="bond-head"><span>🧑🏻 Kenji (Tetangga)</span><small>${getBondLabel(s.bonds.kenji)}</small></div>
-              <div class="progress-bar-wrap" style="height:8px;"><div class="progress-bar-fill" style="width:${s.bonds.kenji}%"></div></div>
-            </div>
-            <div class="bond-card">
-              <div class="bond-head"><span>${s.path === 'freelance' ? '👩🏻' : '👨🏻'} ${mentorName}</span><small>${getBondLabel(s.bonds.mentor)}</small></div>
-              <div class="progress-bar-wrap" style="height:8px;"><div class="progress-bar-fill" style="width:${s.bonds.mentor}%"></div></div>
-            </div>
-            <div class="bond-card">
-              <div class="bond-head"><span>❤️ Ibu (Indonesia)</span><small>${getBondLabel(s.bonds.ibu)}</small></div>
-              <div class="progress-bar-wrap" style="height:8px;"><div class="progress-bar-fill" style="width:${s.bonds.ibu}%"></div></div>
-            </div>
-            <div class="bond-card">
-              <div class="bond-head"><span>👵🏻 Obaachan Hana</span><small>${getBondLabel(s.bonds.hana)}</small></div>
-              <div class="progress-bar-wrap" style="height:8px;"><div class="progress-bar-fill" style="width:${s.bonds.hana}%"></div></div>
-            </div>
-          </div>
-
-          <h3 style="margin:14px 0 6px;font-size:15px;">🛋️ Beli Dekorasi Kamar (Muncul langsung di ruangan!)</h3>
+          <h3 style="margin:6px 0 8px;font-size:15px;">🛋️ Dekorasi Kamar 1K (Muncul langsung di ruangan!)</h3>
           <div class="cards-grid-2">
             ${DECOR_CATALOG.map((d) => {
               const owned = s.decorUnlocked.includes(d.id);
@@ -1372,12 +2062,72 @@ export class GameUI {
     `;
   }
 
+  private renderFlowGuideModal(): string {
+    const s = this.state;
+    const daysLeft = Math.max(0, s.rentDueDay - s.day + 1);
+    return `
+      <div class="modal-backdrop">
+        <div class="parchment-modal" style="max-width:590px;">
+          <div class="modal-header">
+            <div>
+              <h2>🧭 Panduan Alur Santai — Bebas Tapi Terarah</h2>
+              <p class="modal-subtitle">Tidak ada urutan wajib! Kamu bebas menjelajah kapan saja — berikut ritme harian agar terasa ringan:</p>
+            </div>
+            <button class="btn btn-sm" data-action="close-modal">✕</button>
+          </div>
+
+          <div class="rhythm-grid">
+            <div class="rhythm-card">
+              <div class="rhythm-title">🌅 1. Pagi — Pemanasan Bahasa</div>
+              <p>Selesaikan <strong>1 pelajaran Hiragana → Katakana → Kanji</strong> (cuma 1 menit!) atau cek pesan hangat di Ponsel.</p>
+            </div>
+            <div class="rhythm-card">
+              <div class="rhythm-title">☀️ 2. Siang — Kerja & Tabungan</div>
+              <p>Kerjakan 1 shift/proyek harian agar sewa kamar <strong>家賃 ¥${s.rentAmount.toLocaleString('id-ID')}</strong> (${daysLeft} hari lagi) selalu aman.</p>
+            </div>
+            <div class="rhythm-card">
+              <div class="rhythm-title">🌇 3. Sore — Bebas Jelajah & Relasi</div>
+              <p>Ikuti tanda <strong>❗ Cerita Baru</strong>, ngobrol warga, belajar <strong>2 kata baru tiap interaksi</strong>, belanja outfit/furnitur, atau elus kucing!</p>
+            </div>
+            <div class="rhythm-card">
+              <div class="rhythm-title">🌙 4. Malam — Diskon & Istirahat</div>
+              <p>Berburu diskon <strong>Konbini 割引 -30%</strong>, masak hemat <strong>自炊</strong>, lalu klik <strong>🛏️ Pulang Tidur</strong> untuk lanjut hari berikutnya.</p>
+            </div>
+          </div>
+
+          <div class="jp-dialogue-box" style="margin-top:10px;background:#eef8ec;border-color:var(--sage);font-size:13px;line-height:1.5;">
+            <strong>💡 Tips Kebebasan:</strong> Kompas saran di kiri bawah selalu bisa kamu klik untuk <strong>diantar 1-klik</strong>, atau klik tombol <strong>(−)</strong> bila ingin layar bersih dan berjalan bebas sendiri!
+          </div>
+
+          <div class="modal-footer">
+            <button class="btn btn-sm" data-action="open-town-map">🗺️ Buka Peta Rekomendasi</button>
+            <button class="btn btn-primary" data-action="close-modal">Siap, Lanjut Main! →</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   private renderTownMapModal(): string {
+    const s = this.state;
     const f = this.mapFilter;
     const matchesFilter = (lm: TownLandmark): boolean => {
       if (f === 'all') return true;
-      if (f === 'kerja') return ['warehouse', 'cafe', 'ramen', 'postoffice'].includes(lm.kind);
-      if (f === 'makan') return ['konbini', 'ramen', 'bakery', 'vending', 'cafe'].includes(lm.kind);
+      if (f === 'kerja') return ['warehouse', 'cafe', 'ramen', 'postoffice', 'office'].includes(lm.kind);
+      if (f === 'makan')
+        return [
+          'konbini',
+          'supermarket',
+          'ramen',
+          'bakery',
+          'vending',
+          'cafe',
+          'clothing',
+          'furniture',
+          'electronics',
+          'bikeshop',
+          'bookstore',
+        ].includes(lm.kind);
       if (f === 'warga') return ['apartment', 'cityhall', 'station', 'clinic', 'laundry', 'postoffice', 'signpost'].includes(lm.kind);
       if (f === 'santai') return ['park', 'sento', 'bookstore', 'cat'].includes(lm.kind);
       return true;
@@ -1391,15 +2141,71 @@ export class GameUI {
       { id: 'santai', label: '🐾 Santai & Kucing' },
     ];
 
+    // Pick 3 smart recommendations for right now (still letting player explore all 27 freely!)
+    const recPicks: { icon: string; name: string; reason: string; target: string; isBond?: boolean }[] = [];
+    if (!s.workedToday) {
+      recPicks.push(
+        s.path === 'freelance'
+          ? { icon: '☕', name: 'Kafe Ibu Tanaka', reason: 'Kerja Freelance Hari Ini', target: 'town_cafe' }
+          : { icon: '📦', name: 'Gudang Senpai Sato', reason: 'Shift Kerja Hari Ini', target: 'town_warehouse' }
+      );
+    }
+    if (!s.seenEvents.includes(SIDE_STORY_EVENTS.office_dimas.id) || getNpcAvailableBondEvent(s, 'dimas')) {
+      recPicks.push({ icon: '🏢', name: 'Menara Perkantoran', reason: '❗ Cerita Mas Dimas', target: 'town_office' });
+    } else if (!s.seenEvents.includes(SIDE_STORY_EVENTS.boutique_rina.id) || getNpcAvailableBondEvent(s, 'rina')) {
+      recPicks.push({ icon: '👕', name: 'Butik Pakaian', reason: '❗ Cerita Rina', target: 'town_clothing' });
+    } else if (!s.seenEvents.includes(SIDE_STORY_EVENTS.supermarket_obaa.id)) {
+      recPicks.push({ icon: '🛒', name: 'Supermarket Sakura', reason: '❗ Side Story Warga', target: 'town_supermarket' });
+    }
+    if (!s.registeredAddress && recPicks.length < 3) {
+      recPicks.push({ icon: '🏛️', name: 'Balai Kota Sakura', reason: 'Daftar Domisili (+¥2.000)', target: 'town_cityhall' });
+    }
+    if (recPicks.length < 3) {
+      recPicks.push({
+        icon: '🏪',
+        name: 'Konbini 24H',
+        reason: s.timeBlock === 'malam' ? 'Diskon Malam 割引 -30%!' : 'Bekal & 2 Kata Baru',
+        target: 'town_konbini',
+      });
+    }
+    if (recPicks.length < 3) {
+      recPicks.push({ icon: '🌸', name: 'Taman Sakura', reason: 'Ngobrol Warga & Santai', target: 'town_park' });
+    }
+
     return `
       <div class="modal-backdrop">
         <div class="parchment-modal">
           <div class="modal-header">
             <div>
               <h2>🗺️ Peta Cepat Lingkungan Sakura</h2>
-              <p class="modal-subtitle">Bisa dibuka dari mana saja — Raka akan keluar otomatis & berjalan ke lokasi pilihanmu.</p>
+              <p class="modal-subtitle">Pilih rekomendasi cepat di atas atau bebas jelajah ke semua 27 lokasi kota!</p>
             </div>
-            <button class="btn btn-sm" data-action="close-modal">✕</button>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="btn btn-sm btn-sage" data-action="compass-go" data-target="room_futon" title="Pulang ke Kamar 1K & langsung ke Futon">
+                🛏️ Pulang Tidur
+              </button>
+              <button class="btn btn-sm" data-action="close-modal">✕</button>
+            </div>
+          </div>
+
+          <div class="map-rec-strip">
+            <div style="font-size:12px;font-weight:900;color:var(--ink);margin-bottom:6px;">⭐ Rekomendasi Sekarang (1-Klik Langsung Antar)</div>
+            <div class="map-rec-row">
+              ${recPicks
+                .slice(0, 3)
+                .map(
+                  (r) => `
+                  <button class="map-rec-btn" data-action="town-walk-to" data-lm="${r.target}">
+                    <span style="font-size:18px;">${r.icon}</span>
+                    <span>
+                      <strong>${r.name}</strong><br/>
+                      <small>${r.reason}</small>
+                    </span>
+                  </button>
+                `
+                )
+                .join('')}
+            </div>
           </div>
 
           <div class="map-filter-bar">
@@ -1416,18 +2222,40 @@ export class GameUI {
 
           <div class="cards-grid-2">
             ${list
-              .map(
-                (lm) => `
+              .map((lm) => {
+                const s = this.state;
+                const careerEv = getPendingCareerStoryEvent(s);
+                const hasAlert =
+                  (lm.kind === 'office' &&
+                    (!s.seenEvents.includes(SIDE_STORY_EVENTS.office_dimas.id) ||
+                      Boolean(getNpcAvailableBondEvent(s, 'dimas')))) ||
+                  (lm.kind === 'clothing' &&
+                    (!s.seenEvents.includes(SIDE_STORY_EVENTS.boutique_rina.id) ||
+                      Boolean(getNpcAvailableBondEvent(s, 'rina')))) ||
+                  (lm.kind === 'supermarket' && !s.seenEvents.includes(SIDE_STORY_EVENTS.supermarket_obaa.id)) ||
+                  (lm.kind === 'sento' && !s.seenEvents.includes(SIDE_STORY_EVENTS.sento_rain.id)) ||
+                  (lm.kind === 'postoffice' && !s.seenEvents.includes(SIDE_STORY_EVENTS.postoffice_letter.id)) ||
+                  (lm.kind === 'bookstore' && !s.seenEvents.includes(SIDE_STORY_EVENTS.bookstore_manga.id)) ||
+                  (lm.kind === 'station' && !s.seenEvents.includes(SIDE_STORY_EVENTS.station_tourist.id)) ||
+                  (lm.kind === 'park' &&
+                    (Boolean(getNpcAvailableBondEvent(s, 'kenji')) || Boolean(getNpcAvailableBondEvent(s, 'hana')))) ||
+                  (lm.kind === 'warehouse' &&
+                    (Boolean(getNpcAvailableBondEvent(s, 'mentor') && s.path === 'pekerja') ||
+                      Boolean(careerEv && careerEv.pathFilter === 'pekerja'))) ||
+                  (lm.kind === 'cafe' &&
+                    (Boolean(getNpcAvailableBondEvent(s, 'mentor') && s.path === 'freelance') ||
+                      Boolean(careerEv && careerEv.pathFilter === 'freelance')));
+                return `
                 <button class="choice-card" data-action="town-walk-to" data-lm="${lm.id}">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                     <span style="font-size:24px;">${lm.icon}</span>
-                    <span style="font-size:12px;font-weight:800;color:var(--teal);">${lm.jpSign}</span>
+                    ${hasAlert ? `<span class="story-alert-pill">❗ Cerita Baru</span>` : `<span style="font-size:12px;font-weight:800;color:var(--teal);">${lm.jpSign}</span>`}
                   </div>
                   <h3>${lm.name}</h3>
                   <p>${lm.actionLabel}</p>
                 </button>
-              `
-              )
+              `;
+              })
               .join('')}
           </div>
         </div>
@@ -1441,11 +2269,11 @@ export class GameUI {
     const knownTemp = isVocabUnderstood(s, 'tsumetai', translated);
     return `
       <div class="modal-backdrop">
-        <div class="parchment-modal" style="max-width:540px;">
+        <div class="parchment-modal" style="max-width:560px;">
           <div class="modal-header">
             <div>
               <h2>🥤 ${knownMachine ? 'Mesin Penjual Otomatis (自動販売機)' : '自動販売機'}</h2>
-              <p class="modal-subtitle">Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · Mesin minuman bercahaya di pinggir jalan Jepang.</p>
+              <p class="modal-subtitle">Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · 5 pilihan minuman hangat & dingin khas Jepang.</p>
             </div>
             <button class="btn btn-sm" data-action="close-modal">✕</button>
           </div>
@@ -1461,12 +2289,21 @@ export class GameUI {
           </div>
 
           <div class="option-list">
-            <button class="btn option-btn" data-action="vending-buy" data-drink="ocha" ${s.yen < 140 ? 'disabled' : ''}>
-              🍵 [Merah] ${JP_VOCAB.ocha.jp} — <strong>¥140</strong> (+12 Mental, +10 Energi, +6 Sehat)
-            </button>
-            <button class="btn option-btn" data-action="vending-buy" data-drink="milk" ${s.yen < 160 ? 'disabled' : ''}>
-              🥛 [Biru] ${JP_VOCAB.gyuunyuu.jp} — <strong>¥160</strong> (+16 Kenyang, +12 Energi, +8 Sehat)
-            </button>
+            ${VENDING_CATALOG.map((item) => {
+              const perks = [
+                item.hungerDelta ? `+${item.hungerDelta} Kenyang` : '',
+                item.energyDelta ? `+${item.energyDelta} Energi` : '',
+                item.mentalDelta ? `+${item.mentalDelta} Mental` : '',
+                item.healthDelta ? `+${item.healthDelta} Sehat` : '',
+              ]
+                .filter(Boolean)
+                .join(', ');
+              return `
+                <button class="btn option-btn" data-action="vending-buy" data-drink="${item.id}" ${s.yen < item.price ? 'disabled' : ''}>
+                  ${item.icon} ${item.name} (${item.jpName}) — <strong>¥${item.price}</strong> (${perks})
+                </button>
+              `;
+            }).join('')}
           </div>
 
           <div class="modal-footer">
@@ -1596,9 +2433,27 @@ export class GameUI {
               }
             </p>
             <div class="option-list">
-              <button class="btn btn-primary option-btn" data-action="cafe-coffee" ${s.yen < 350 ? 'disabled' : ''}>
-                ☕ Pesan Kopi Hangat & Ngobrol Singkat (¥350 · +14 Mental, +12 Energi, +8 XP Bahasa)
-              </button>
+              ${CAFE_MENU_CATALOG.map((item) => {
+                const perks = [
+                  item.hungerDelta ? `+${item.hungerDelta} Kenyang` : '',
+                  item.mentalDelta ? `+${item.mentalDelta} Mental` : '',
+                  item.energyDelta ? `+${item.energyDelta} Energi` : '',
+                  item.xpDelta ? `+${item.xpDelta} XP` : '',
+                ]
+                  .filter(Boolean)
+                  .join(', ');
+                return `
+                  <button
+                    class="btn ${item.id === 'drip_coffee' ? 'btn-primary' : ''} option-btn"
+                    data-action="buy-instant-item"
+                    data-shop="cafe"
+                    data-item="${item.id}"
+                    ${s.yen < item.price ? 'disabled' : ''}
+                  >
+                    ${item.icon} ${item.name} (${item.jpName}) — <strong>¥${item.price}</strong> · ${perks}
+                  </button>
+                `;
+              }).join('')}
               <button class="btn btn-sage option-btn" data-action="start-color-mix">
                 🎨 Latihan Racik Warna Poster Kafe (Mini-Game 5 Botol · ¥1.200–¥2.400)
               </button>
@@ -1698,6 +2553,313 @@ export class GameUI {
     `;
   }
 
+  private renderClothingShopModal(): string {
+    const s = this.state;
+    const ownedCount = s.outfitsUnlocked.length;
+    return `
+      <div class="modal-backdrop">
+        <div class="parchment-modal">
+          <div class="modal-header">
+            <div>
+              <h2>👕 Butik Pakaian Sakura (洋服店)</h2>
+              <p class="modal-subtitle">
+                Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · Koleksi: <strong>${ownedCount}/${OUTFIT_CATALOG.length} Outfit</strong> · Langsung berubah di Kamar, Kota & semua Gedung!
+              </p>
+            </div>
+            <button class="btn btn-sm" data-action="close-modal">✕</button>
+          </div>
+
+          <div class="cards-grid-2">
+            ${OUTFIT_CATALOG.map((item) => {
+              const owned = s.outfitsUnlocked.includes(item.id);
+              const equipped = s.equippedOutfit === item.id;
+              const disabled = !owned && s.yen < item.price;
+              return `
+                <button
+                  class="choice-card ${equipped ? 'selected' : ''}"
+                  data-action="buy-equip-outfit"
+                  data-outfit="${item.id}"
+                  ${disabled ? 'disabled' : ''}
+                >
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span style="font-size:24px;">${item.icon}</span>
+                      <span
+                        style="display:inline-flex;width:28px;height:16px;border-radius:6px;overflow:hidden;border:2px solid var(--ink);"
+                        title="Palet warna pakaian"
+                      >
+                        <span style="flex:1;background:${item.coatColor};"></span>
+                        <span style="flex:1;background:${item.pantsColor};"></span>
+                      </span>
+                    </div>
+                    <strong>${owned ? (equipped ? '✅ Dipakai' : 'Dimiliki') : `¥${item.price.toLocaleString('id-ID')}`}</strong>
+                  </div>
+                  <h3>${item.name}</h3>
+                  <div style="font-size:11.5px;font-weight:800;color:var(--teal);margin-bottom:4px;">${item.jpName}</div>
+                  <p>${item.desc}</p>
+                  <div class="choice-tag">
+                    ${
+                      equipped
+                        ? '✨ Sedang Dipakai Raka'
+                        : owned
+                          ? '👕 Klik untuk Ganti Pakai'
+                          : `🛍️ Beli & Pakai (+${item.mentalBonus} Mental)`
+                    }
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="modal-footer">
+            <span style="font-size:12.5px;color:var(--ink-soft);">Staf Butik: "Silakan ganti outfit kapan saja tanpa biaya!"</span>
+            <button class="btn btn-sm btn-primary" data-action="close-modal">Selesai</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderFurnitureShopModal(): string {
+    const s = this.state;
+    const ownedCount = DECOR_CATALOG.filter((d) => s.decorUnlocked.includes(d.id)).length;
+    return `
+      <div class="modal-backdrop">
+        <div class="parchment-modal">
+          <div class="modal-header">
+            <div>
+              <h2>🛋️ Toko Furnitur Sakura (家具屋)</h2>
+              <p class="modal-subtitle">
+                Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · Terpasang di Kamar 1K: <strong>${ownedCount}/${DECOR_CATALOG.length} Furnitur</strong> · Pengiriman gratis ke Apartemen Sakura-sou!
+              </p>
+            </div>
+            <button class="btn btn-sm" data-action="close-modal">✕</button>
+          </div>
+
+          <div class="cards-grid-2">
+            ${DECOR_CATALOG.map((d) => {
+              const owned = s.decorUnlocked.includes(d.id);
+              const disabled = owned || s.yen < d.price;
+              return `
+                <button
+                  class="choice-card ${owned ? 'selected' : ''}"
+                  data-action="buy-decor"
+                  data-decor="${d.id}"
+                  ${disabled ? 'disabled' : ''}
+                >
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <span style="font-size:26px;">${d.icon}</span>
+                    <strong>${owned ? '✅ Terpasang' : `¥${d.price.toLocaleString('id-ID')}`}</strong>
+                  </div>
+                  <h3>${d.name}</h3>
+                  <p>${d.desc}</p>
+                  <div class="choice-tag">
+                    ${owned ? '🏠 Sudah Terpasang di Kamar 1K' : `📦 Beli & Kirim ke Kamar (+${d.mentalBonus} Mental)`}
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="modal-footer">
+            <span style="font-size:12.5px;color:var(--ink-soft);">Pulang ke Kamar 1K untuk melihat langsung furnitur barumu terpasang!</span>
+            <button class="btn btn-sm btn-primary" data-action="close-modal">Tutup Showroom</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderSupermarketModal(): string {
+    const s = this.state;
+    return `
+      <div class="modal-backdrop">
+        <div class="parchment-modal">
+          <div class="modal-header">
+            <div>
+              <h2>🛒 Supermarket & Pojok 100 Yen (スーパー・百均)</h2>
+              <p class="modal-subtitle">
+                Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · Bahan segar masuk ke dapur Kamar 1K, kebutuhan 100 Yen & buku langsung terasa manfaatnya!
+              </p>
+            </div>
+            <button class="btn btn-sm" data-action="close-modal">✕</button>
+          </div>
+
+          <div class="cards-grid-2">
+            ${SUPERMARKET_CATALOG.map((item) => {
+              const inv = s.inventory.find((i) => i.id === item.id);
+              const qtyLabel = inv && inv.qty > 0 ? ` · Stok: ${inv.qty}` : '';
+              const tag =
+                item.kind === 'food_inventory'
+                  ? `🧺 Masuk Dapur (+${item.hungerRestore} Kenyang, +${item.healthDelta} Sehat${qtyLabel})`
+                  : item.kind === 'study_book'
+                    ? `📖 Langsung +${item.xpDelta} XP & 2 Kosakata Baru`
+                    : `✨ Langsung +${item.mentalDelta} Mental, +${item.healthDelta} Sehat`;
+              return `
+                <button
+                  class="choice-card"
+                  data-action="buy-supermarket-item"
+                  data-item="${item.id}"
+                  ${s.yen < item.price ? 'disabled' : ''}
+                >
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <span style="font-size:26px;">${item.icon}</span>
+                    <strong>¥${item.price.toLocaleString('id-ID')}</strong>
+                  </div>
+                  <h3>${item.name}</h3>
+                  <div style="font-size:11.5px;font-weight:800;color:var(--teal);margin-bottom:4px;">${item.jpName}</div>
+                  <p>${item.desc}</p>
+                  <div class="choice-tag">${tag}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="modal-footer">
+            <span style="font-size:12.5px;color:var(--ink-soft);">💡 Lebih hemat & bergizi daripada beli camilan terus!</span>
+            <button class="btn btn-sm btn-primary" data-action="close-modal">Selesai Belanja</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderGadgetShopModal(shop: 'electronics' | 'bikeshop'): string {
+    const s = this.state;
+    const isElec = shop === 'electronics';
+    const catalog = isElec ? ELECTRONICS_CATALOG : BIKESHOP_CATALOG;
+    const ownedCount = catalog.filter((g) => s.gadgetsUnlocked.includes(g.id)).length;
+    const title = isElec ? '📱 Toko Elektronik Sakura (電気屋)' : '🚲 Toko Sepeda & Olahraga (自転車屋)';
+    const subtitle = isElec
+      ? `Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · Dimiliki: <strong>${ownedCount}/${catalog.length} Elektronik</strong> · Memberi bonus permanen & tampil di Kamar 1K!`
+      : `Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · Dimiliki: <strong>${ownedCount}/${catalog.length} Perlengkapan</strong> · Bikin jelajah 3 blok kota makin ngebut & nyaman!`;
+    return `
+      <div class="modal-backdrop">
+        <div class="parchment-modal">
+          <div class="modal-header">
+            <div>
+              <h2>${title}</h2>
+              <p class="modal-subtitle">${subtitle}</p>
+            </div>
+            <button class="btn btn-sm" data-action="close-modal">✕</button>
+          </div>
+
+          <div class="cards-grid-2">
+            ${catalog
+              .map((g) => {
+                const owned = s.gadgetsUnlocked.includes(g.id);
+                const disabled = owned || s.yen < g.price;
+                return `
+                  <button
+                    class="choice-card ${owned ? 'selected' : ''}"
+                    data-action="buy-gadget"
+                    data-gadget="${g.id}"
+                    ${disabled ? 'disabled' : ''}
+                  >
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                      <span style="font-size:26px;">${g.icon}</span>
+                      <strong>${owned ? '✅ Dimiliki' : `¥${g.price.toLocaleString('id-ID')}`}</strong>
+                    </div>
+                    <h3>${g.name}</h3>
+                    <div style="font-size:11.5px;font-weight:800;color:var(--teal);margin-bottom:4px;">${g.jpName}</div>
+                    <p>${g.desc}</p>
+                    <div class="choice-tag">${owned ? `✨ Aktif: ${g.perkTag}` : `⚡ ${g.perkTag}`}</div>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+
+          <div class="modal-footer">
+            <span style="font-size:12.5px;color:var(--ink-soft);">
+              ${isElec ? 'Rice Cooker & Mini Heater langsung tampil di Kamar 1K!' : 'Sepeda Mamachari langsung meningkatkan kecepatan jalan di seluruh peta kota!'}
+            </span>
+            <button class="btn btn-sm btn-primary" data-action="close-modal">Tutup Toko</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderInstantMenuShopModal(shop: 'bakery' | 'ramen' | 'bookstore'): string {
+    const s = this.state;
+    const meta: Record<typeof shop, { title: string; subtitle: string; footer: string; list: InstantShopItem[] }> = {
+      bakery: {
+        title: '🍞 Toko Roti Pan-ya (パン屋)',
+        subtitle: `Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · 4 roti hangat baru keluar dari oven setiap hari!`,
+        footer: 'Penjual Roti: "Irasshaimase! Semuanya dipanggang hangat pagi ini!"',
+        list: BAKERY_CATALOG,
+      },
+      ramen: {
+        title: '🍜 Kedai Ramen Sakura (ラーメン)',
+        subtitle: `Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · 4 pilihan kuah ramen & gyoza panggang hangat!`,
+        footer: 'Koki Ramen: "Kuah kaldu dimasak 8 jam penuh — silakan pesan semangkuk!"',
+        list: RAMEN_MENU_CATALOG,
+      },
+      bookstore: {
+        title: '📚 Toko Buku Aoyama (本屋)',
+        subtitle: `Saldo: <strong>¥${s.yen.toLocaleString('id-ID')}</strong> · Buku bahasa Jepang, manga & alat tulis untuk menunjang hidup rantau.`,
+        footer: 'Staf Toko Buku: "Buku kamus & manga langsung membuka kosakata baru!"',
+        list: BOOKSTORE_CATALOG,
+      },
+    };
+    const cfg = meta[shop];
+
+    return `
+      <div class="modal-backdrop">
+        <div class="parchment-modal">
+          <div class="modal-header">
+            <div>
+              <h2>${cfg.title}</h2>
+              <p class="modal-subtitle">${cfg.subtitle}</p>
+            </div>
+            <button class="btn btn-sm" data-action="close-modal">✕</button>
+          </div>
+
+          <div class="cards-grid-2">
+            ${cfg.list
+              .map((item) => {
+                const perks = [
+                  item.hungerDelta ? `+${item.hungerDelta} Kenyang` : '',
+                  item.energyDelta ? `+${item.energyDelta} Energi` : '',
+                  item.mentalDelta ? `+${item.mentalDelta} Mental` : '',
+                  item.healthDelta ? `+${item.healthDelta} Sehat` : '',
+                  item.xpDelta ? `+${item.xpDelta} XP` : '',
+                  item.unlockWords ? `+${item.unlockWords} Kata Baru` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+                return `
+                  <button
+                    class="choice-card"
+                    data-action="buy-instant-item"
+                    data-shop="${shop}"
+                    data-item="${item.id}"
+                    ${s.yen < item.price ? 'disabled' : ''}
+                  >
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                      <span style="font-size:26px;">${item.icon}</span>
+                      <strong>¥${item.price.toLocaleString('id-ID')}</strong>
+                    </div>
+                    <h3>${item.name}</h3>
+                    <div style="font-size:11.5px;font-weight:800;color:var(--teal);margin-bottom:4px;">${item.jpName}</div>
+                    <p>${item.desc}</p>
+                    <div class="choice-tag">${perks}</div>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+
+          <div class="modal-footer">
+            <span style="font-size:12.5px;color:var(--ink-soft);">${cfg.footer}</span>
+            <button class="btn btn-sm btn-primary" data-action="close-modal">Tutup</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   private renderPhoneModal(): string {
     const s = this.state;
     s.messages.forEach((m) => (m.unread = false));
@@ -1778,41 +2940,202 @@ export class GameUI {
   private renderVocabModal(): string {
     const s = this.state;
     const lang = getLanguageLevel(s.stats.bahasaXp);
+    const masteredCount = getMasteredVocabCount(s);
+    const needReviewIds = getNeedsReviewVocabIds(s);
+    const activeStage = getActiveScriptStage(s);
+    const stageDeckIds = JP_VOCAB_LIST.filter(
+      (v) => getVocabScript(v) === activeStage && !isVocabMastered(s, v.id)
+    ).map((v) => v.id);
+    const masteredIds = JP_VOCAB_LIST.filter((v) => isVocabMastered(s, v.id)).map((v) => v.id);
+
+    const filteredList = JP_VOCAB_LIST.filter((v) => {
+      const script = getVocabScript(v);
+      const mastered = isVocabMastered(s, v.id);
+      if (this.vocabFilter === 'hiragana') return script === 'hiragana';
+      if (this.vocabFilter === 'katakana') return script === 'katakana';
+      if (this.vocabFilter === 'kanji') return script === 'kanji';
+      if (this.vocabFilter === 'learning') return s.learnedVocab.includes(v.id) && !mastered;
+      if (this.vocabFilter === 'mastered') return mastered;
+      return true;
+    });
+
     return `
       <div class="modal-backdrop">
-        <div class="parchment-modal">
+        <div class="parchment-modal" style="max-width:670px;">
           <div class="modal-header">
             <div>
-              <h2>📖 Buku Catatan Kosakata Jepang</h2>
-              <p class="modal-subtitle">${lang.title} · ${s.learnedVocab.length} dari ${JP_VOCAB_LIST.length} kosakata Bab 1 tercatat</p>
+              <h2>📖 Belajar Bahasa, Aksara & Flashcard</h2>
+              <p class="modal-subtitle">
+                ${lang.title} · Tercatat: <strong>${s.learnedVocab.length}/${JP_VOCAB_LIST.length}</strong> · ✓ Hafal: <strong>${masteredCount}</strong>
+              </p>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <button class="btn btn-sm btn-primary" data-action="start-flashcard">🃏 Latihan Flashcard</button>
-              <button class="btn btn-sm" data-action="close-modal">✕</button>
-            </div>
+            <button class="btn btn-sm" data-action="close-modal">✕</button>
           </div>
 
-          <div class="progress-bar-wrap">
+          <div class="progress-bar-wrap" style="margin-bottom:10px;">
             <div class="progress-bar-fill" style="width:${lang.progressPct}%"></div>
           </div>
 
-          <div class="vocab-grid">
-            ${JP_VOCAB_LIST.map((v) => {
-              const known = isVocabUnderstood(s, v.id);
-              return `
-                <div class="vocab-note ${known ? '' : 'locked'}">
-                  <div class="vocab-note-cat">${v.category}</div>
-                  <div class="jp-kanji">${v.jp}</div>
-                  ${
-                    known
-                      ? `<div style="font-size:12.5px;font-weight:800;color:var(--sage);">${v.romaji}</div>
-                         <div style="font-size:12.5px;color:var(--ink-soft);margin-top:2px;">${v.meaning}</div>`
-                      : `<div style="font-size:12px;color:var(--ink-soft);font-style:italic;">Belum ditemui — eksplorasi kota, minigame, atau Latihan Flashcard.</div>`
-                  }
-                </div>
-              `;
-            }).join('')}
+          <div class="map-filter-bar" style="margin-bottom:12px;">
+            <button class="btn btn-sm ${this.vocabTab === 'curriculum' ? 'btn-primary' : ''}" data-action="vocab-tab" data-tab="curriculum">
+              🔤 Kurikulum Aksara (Hiragana→Katakana→Kanji)
+            </button>
+            <button class="btn btn-sm ${this.vocabTab === 'flashcards' ? 'btn-primary' : ''}" data-action="vocab-tab" data-tab="flashcards">
+              🃏 Flashcard Review (${needReviewIds.length} Aktif)
+            </button>
+            <button class="btn btn-sm ${this.vocabTab === 'catalog' ? 'btn-primary' : ''}" data-action="vocab-tab" data-tab="catalog">
+              📚 Kamus (${s.learnedVocab.length}/${JP_VOCAB_LIST.length})
+            </button>
           </div>
+
+          ${
+            this.vocabTab === 'curriculum'
+              ? `
+                <div class="jp-dialogue-box" style="margin-bottom:12px;background:#fff8e8;border-color:var(--gold);font-size:13px;line-height:1.5;">
+                  <strong>🎯 Jalur Belajar Berjenjang:</strong> Kuasai <strong>1. Hiragana (ひらがな)</strong> terlebih dahulu, lalu buka <strong>2. Katakana (カタカナ)</strong>, dan terakhir <strong>3. Kanji Dasar (漢字)</strong>. Setiap pelajaran juga membuka kosakata baru untuk direview di Flashcard!
+                </div>
+                <div class="script-track-list">
+                  ${SCRIPT_STAGE_META.map((meta) => {
+                    const unlocked = isScriptStageUnlocked(s, meta.stage);
+                    const stats = getStageLessonStats(s, meta.stage);
+                    const lessons = getLessonsByStage(meta.stage);
+                    const doneList =
+                      meta.stage === 'hiragana'
+                        ? s.scriptProgress.hiraganaLessonsDone
+                        : meta.stage === 'katakana'
+                          ? s.scriptProgress.katakanaLessonsDone
+                          : s.scriptProgress.kanjiLessonsDone;
+                    return `
+                      <div class="script-stage-card ${unlocked ? '' : 'locked'} ${stats.completed ? 'completed' : ''}">
+                        <div class="script-stage-head">
+                          <div style="display:flex;align-items:center;gap:10px;">
+                            <span class="script-stage-icon">${unlocked ? meta.icon : '🔒'}</span>
+                            <div>
+                              <div style="font-size:15px;font-weight:900;">${meta.title} <span style="color:var(--teal);font-weight:800;">(${meta.jpLabel})</span></div>
+                              <div style="font-size:12px;color:var(--ink-soft);">${meta.shortDesc}</div>
+                            </div>
+                          </div>
+                          <span class="gv-badge ${stats.completed ? 'mastered' : unlocked ? 'learning' : ''}">
+                            ${stats.completed ? '✅ LULUS' : unlocked ? `${stats.done}/${stats.total} Pelajaran` : '🔒 Terkunci'}
+                          </span>
+                        </div>
+                        ${
+                          unlocked
+                            ? `
+                              <div class="script-lesson-row">
+                                ${lessons
+                                  .map((lesson) => {
+                                    const done = doneList.includes(lesson.id);
+                                    return `
+                                      <button
+                                        class="btn btn-sm ${done ? 'btn-sage' : 'btn-primary'}"
+                                        data-action="start-script-lesson"
+                                        data-lesson-id="${lesson.id}"
+                                        style="justify-content:space-between;text-align:left;padding:8px 11px;"
+                                      >
+                                        <span>${done ? '✅' : '▶'} <strong>${lesson.title}</strong><br/><small style="opacity:0.85;">${lesson.subtitle}</small></span>
+                                        <span style="font-size:11px;font-weight:900;">${done ? 'Ulangi' : `+${lesson.rewardXp} XP`}</span>
+                                      </button>
+                                    `;
+                                  })
+                                  .join('')}
+                              </div>
+                            `
+                            : `<div style="margin-top:8px;font-size:12px;font-weight:800;color:var(--coral);">🔒 ${meta.unlockRule}</div>`
+                        }
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `
+              : this.vocabTab === 'flashcards'
+                ? `
+                  <div class="jp-dialogue-box" style="margin-bottom:12px;background:#eef8ec;border-color:var(--sage);font-size:13px;line-height:1.55;">
+                    <strong>🗣️ Cara Kerja Kosakata Bertahap:</strong> Setiap interaksi kota/NPC mengenalkan <strong>2 kata baru dengan arti di dalam kurung</strong> agar mudah dibaca. Setelah muncul <strong>3×</strong> atau kamu tandai <strong>✅ Sudah Ingat</strong> di Flashcard di bawah, <strong>arti dalam kurung akan hilang otomatis</strong> dan interaksi berikutnya pindah ke kata baru!
+                  </div>
+
+                  <div class="cards-grid-2">
+                    <button class="choice-card" data-action="open-flashcard-review" data-deck="recent" ${s.recentVocabIds.length === 0 ? 'disabled' : ''}>
+                      <div class="choice-card-icon">🆕</div>
+                      <h3>2 Kata Interaksi Terakhir</h3>
+                      <p>Review cepat 2 kata yang baru saja muncul dalam percakapan atau toko terakhir.</p>
+                      <div class="choice-tag">${s.recentVocabIds.map((id) => JP_VOCAB[id]?.jp).filter(Boolean).join(' · ') || 'Belum ada'}</div>
+                    </button>
+
+                    <button class="choice-card" data-action="open-flashcard-review" data-deck="learning" ${needReviewIds.length === 0 ? 'disabled' : ''}>
+                      <div class="choice-card-icon">⏳</div>
+                      <h3>Perlu Review (${needReviewIds.length} Kata)</h3>
+                      <p>Kata yang artinya masih tampil dalam kurung — balik kartu & tandai ingat untuk lulus!</p>
+                      <div class="choice-tag">Maks 6 kartu per sesi · +7 XP/kata</div>
+                    </button>
+
+                    <button class="choice-card" data-action="open-flashcard-review" data-deck="stage" ${stageDeckIds.length === 0 ? 'disabled' : ''}>
+                      <div class="choice-card-icon">${activeStage === 'hiragana' ? 'あ' : activeStage === 'katakana' ? 'ア' : '漢'}</div>
+                      <h3>Deck Tahap Aktif (${getScriptLabel(activeStage)})</h3>
+                      <p>Latihan kosakata sesuai tahap aksara yang sedang kamu pelajari saat ini.</p>
+                      <div class="choice-tag">${stageDeckIds.length} kata tersedia di tahap ini</div>
+                    </button>
+
+                    <button class="choice-card" data-action="open-flashcard-review" data-deck="mastered" ${masteredIds.length === 0 ? 'disabled' : ''}>
+                      <div class="choice-card-icon">✅</div>
+                      <h3>Ulangi Kata Sudah Hafal (${masteredIds.length})</h3>
+                      <p>Segarkan ingatanmu pada kata yang artinya sudah disembunyikan di percakapan.</p>
+                      <div class="choice-tag">Bisa ditandai lupa lagi bila perlu bantuan arti</div>
+                    </button>
+                  </div>
+
+                  <div class="modal-footer" style="margin-top:12px;">
+                    <span style="font-size:12px;color:var(--ink-soft);">Ingin tantangan kuis pilihan ganda berhadiah ekstra?</span>
+                    <button class="btn btn-sm btn-primary" data-action="start-flashcard">🧠 Kuis Cepat 3 Soal (+XP)</button>
+                  </div>
+                `
+                : `
+                  <div class="map-filter-bar" style="margin-bottom:8px;">
+                    <button class="btn btn-sm ${this.vocabFilter === 'all' ? 'btn-primary' : ''}" data-action="vocab-filter" data-filter="all">Semua (${JP_VOCAB_LIST.length})</button>
+                    <button class="btn btn-sm ${this.vocabFilter === 'hiragana' ? 'btn-primary' : ''}" data-action="vocab-filter" data-filter="hiragana">あ Hiragana</button>
+                    <button class="btn btn-sm ${this.vocabFilter === 'katakana' ? 'btn-primary' : ''}" data-action="vocab-filter" data-filter="katakana">ア Katakana</button>
+                    <button class="btn btn-sm ${this.vocabFilter === 'kanji' ? 'btn-primary' : ''}" data-action="vocab-filter" data-filter="kanji">漢 Kanji</button>
+                    <button class="btn btn-sm ${this.vocabFilter === 'learning' ? 'btn-primary' : ''}" data-action="vocab-filter" data-filter="learning">⏳ Belajar</button>
+                    <button class="btn btn-sm ${this.vocabFilter === 'mastered' ? 'btn-primary' : ''}" data-action="vocab-filter" data-filter="mastered">✓ Hafal (${masteredCount})</button>
+                  </div>
+
+                  <div class="vocab-grid">
+                    ${filteredList
+                      .map((v) => {
+                        const known = isVocabUnderstood(s, v.id);
+                        const mastered = isVocabMastered(s, v.id);
+                        const exp = getVocabExposure(s, v.id);
+                        const scriptLbl = getScriptLabel(getVocabScript(v));
+                        return `
+                          <div class="vocab-note ${known ? '' : 'locked'} ${mastered ? 'mastered' : ''}">
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                              <span class="vocab-note-cat">${scriptLbl} · ${v.category}</span>
+                              ${
+                                mastered
+                                  ? `<span class="gv-badge mastered" style="font-size:10px;padding:1px 6px;">✓ Hafal</span>`
+                                  : known
+                                    ? `<span class="gv-badge learning" style="font-size:10px;padding:1px 6px;">${Math.min(exp.exposures, MASTERY_EXPOSURE_THRESHOLD)}/${MASTERY_EXPOSURE_THRESHOLD}</span>`
+                                    : ''
+                              }
+                            </div>
+                            <div class="jp-kanji">${v.jp}</div>
+                            ${
+                              known
+                                ? `<div style="font-size:12.5px;font-weight:800;color:var(--sage);">${v.romaji}</div>
+                                   <div style="font-size:12.5px;color:var(--ink-soft);margin-top:2px;">${v.meaning}</div>
+                                   <div style="margin-top:6px;display:flex;gap:6px;align-items:center;">
+                                     <button class="btn-speak" data-action="speak-jp" data-speak="${v.jp.replace(/"/g, '')}" title="Dengar pelafalan ${v.romaji}">🔊</button>
+                                     <button class="btn btn-sm" style="padding:2px 8px;font-size:11px;" data-action="open-flashcard-review" data-vocab-ids="${v.id}">🃏 Review</button>
+                                   </div>`
+                                : `<div style="font-size:12px;color:var(--ink-soft);font-style:italic;">Belum ditemui — akan muncul perlahan 2 kata tiap interaksi atau kursus aksara.</div>`
+                            }
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>
+                `
+          }
         </div>
       </div>
     `;
@@ -1821,52 +3144,117 @@ export class GameUI {
   private renderDiaryModal(): string {
     const s = this.state;
     const rank = getCareerRankInfo(s.path, s.workCount);
+    const mentorName = s.path === 'freelance' ? 'Ibu Tanaka (Klien)' : 'Senpai Sato (Gudang)';
+    const unlockedMilestones = getUnlockedMilestones(s);
+    const goalDef = LIFE_GOAL_DEFS.find((g) => g.id === s.lifeGoal) ?? LIFE_GOAL_DEFS[0];
+    const goalDone = isLifeGoalCompleted(s);
+    const readyBondsCount = getAvailableBondEvents(s).length;
+    const isGoals = this.diaryTab === 'goals';
     const isCats = this.diaryTab === 'cats';
+    const isMilestones = this.diaryTab === 'milestones';
     return `
       <div class="modal-backdrop">
-        <div class="parchment-modal" style="max-width:600px;">
+        <div class="parchment-modal" style="max-width:640px;">
           <div class="modal-header">
             <div>
-              <h2>📔 Buku Harian & Album Kucing ${s.playerName}</h2>
+              <h2>📔 Jurnal, Relasi & Prestasi ${s.playerName}</h2>
               <p class="modal-subtitle">
-                Hari ${s.day} · ${s.diaryEntries.length} catatan · 🐾 ${s.catsFound.length}/4 Kucing · Rank ${rank.rank} (${rank.label})
+                Hari ${s.day} · 🏆 ${unlockedMilestones.length}/${MILESTONE_DEFS.length} Prestasi · 🐾 ${s.catsFound.length}/4 Kucing · Rank ${rank.rank}
               </p>
             </div>
             <button class="btn btn-sm" data-action="close-modal">✕</button>
           </div>
 
           <div class="map-filter-bar">
-            <button class="btn btn-sm ${!isCats ? 'btn-primary' : ''}" data-action="diary-tab" data-tab="notes">
-              📔 Catatan Harian (${s.diaryEntries.length})
+            <button class="btn btn-sm ${isGoals ? 'btn-primary' : ''}" data-action="diary-tab" data-tab="goals">
+              🎯 Misi & Relasi ${readyBondsCount > 0 ? `(❗${readyBondsCount})` : ''}
+            </button>
+            <button class="btn btn-sm ${this.diaryTab === 'notes' ? 'btn-primary' : ''}" data-action="diary-tab" data-tab="notes">
+              📔 Catatan (${s.diaryEntries.length})
+            </button>
+            <button class="btn btn-sm ${isMilestones ? 'btn-primary' : ''}" data-action="diary-tab" data-tab="milestones">
+              🏆 Prestasi (${unlockedMilestones.length}/${MILESTONE_DEFS.length})
             </button>
             <button class="btn btn-sm ${isCats ? 'btn-primary' : ''}" data-action="diary-tab" data-tab="cats">
-              🐾 Album Kucing Sakura (${s.catsFound.length}/4)
+              🐾 Kucing (${s.catsFound.length}/4)
             </button>
           </div>
 
           ${
-            isCats
+            isGoals
               ? `
-                <p style="font-size:13px;color:var(--ink-soft);margin:0 0 8px;">
-                  Temui dan elus ke-4 kucing ramah di Lingkungan Sakura untuk melengkapi <strong>ねこアルバム</strong> dan meraih bonus +15 Mental!
-                </p>
+                <div class="jp-dialogue-box" style="margin-bottom:10px;background:${goalDone ? '#eef8ec' : '#fff8e8'};border-color:${goalDone ? 'var(--sage)' : 'var(--gold)'};">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong>${goalDef.icon} Impian Rantau: ${goalDef.title} (${goalDef.jpStamp})</strong>
+                    <span style="font-size:12px;font-weight:900;color:${goalDone ? 'var(--sage)' : 'var(--teal)'};">${goalDone ? '✅ TERCAPAI!' : '🎯 Target Utama'}</span>
+                  </div>
+                  <div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">${goalDef.targetText} · Bonus: <em>${goalDef.perkText}</em></div>
+                </div>
+
+                <h3 style="margin:6px 0 6px;font-size:14.5px;">🤝 Lingkaran Relasi (6 NPC Utama)</h3>
+                <div class="bond-grid" style="margin-bottom:10px;">
+                  ${(
+                    [
+                      { id: 'kenji', icon: '🧑🏻', label: 'Kenji (Tetangga)' },
+                      { id: 'mentor', icon: s.path === 'freelance' ? '👩🏻' : '👨🏻', label: mentorName },
+                      { id: 'ibu', icon: '❤️', label: 'Ibu (Indonesia)' },
+                      { id: 'hana', icon: '👵🏻', label: 'Obaachan Hana' },
+                      { id: 'dimas', icon: '🇮🇩', label: 'Mas Dimas (Senior)' },
+                      { id: 'rina', icon: '👩🏻‍🎨', label: 'Rina (Desainer)' },
+                    ] as const
+                  )
+                    .map((npc) => {
+                      const val = s.bonds[npc.id];
+                      const readyEv = getNpcAvailableBondEvent(s, npc.id);
+                      return `
+                        <div class="bond-card">
+                          <div class="bond-head"><span>${npc.icon} ${npc.label}</span><small>${getBondLabel(val)}</small></div>
+                          <div class="progress-bar-wrap" style="height:7px;"><div class="progress-bar-fill" style="width:${val}%"></div></div>
+                          ${
+                            readyEv
+                              ? `<button class="btn btn-sm bond-event-btn" data-action="open-bond-event" data-bond-id="${readyEv.id}">
+                                  ❗ Buka Cerita Lv.${readyEv.bondTier ?? 2}
+                                </button>`
+                              : ''
+                          }
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+
+                <h3 style="margin:6px 0 6px;font-size:14.5px;">📋 Daftar Misi Bab 1</h3>
+                <div class="jp-dialogue-box" style="padding:9px 12px;font-size:13px;line-height:1.65;">
+                  <div>${s.scriptProgress.hiraganaDone ? '✅' : '⬜'} <strong>Tahap 1:</strong> Lulus <strong>Hiragana</strong> (${s.scriptProgress.hiraganaLessonsDone.length}/3) · ${s.scriptProgress.katakanaDone ? '✅' : s.scriptProgress.hiraganaDone ? '⬜' : '🔒'} <strong>Katakana</strong> (${s.scriptProgress.katakanaLessonsDone.length}/3) · ${s.scriptProgress.kanjiDone ? '✅' : s.scriptProgress.katakanaDone ? '⬜' : '🔒'} <strong>Kanji</strong> (${s.scriptProgress.kanjiLessonsDone.length}/3)</div>
+                  <div>${s.registeredAddress ? '✅' : '⬜'} Daftar Domisili (住民票) di <strong>Balai Kota</strong> · ${s.hasIcCard ? '✅' : '⬜'} Kartu IC (切符) di <strong>Stasiun</strong></div>
+                  <div>${s.learnedVocab.length >= 25 ? '✅' : '⬜'} 25+ Kosakata Jepang (${s.learnedVocab.length}/25) · ${s.totalRemittedYen >= 3000 ? '✅' : '⬜'} Kirim 仕送り ¥3.000 ke Ibu</div>
+                  <div>${s.bonds.kenji >= 45 ? '✅' : '⬜'} Akrab dengan Kenji (${s.bonds.kenji}/45) · ${rank.rank >= 2 ? '✅' : '⬜'} Rank 2 Karier (${s.workCount}/3 kerja)</div>
+                </div>
+              `
+              : isMilestones
+                ? `
+                <div class="jp-dialogue-box" style="margin-bottom:10px;background:${goalDone ? '#eef8ec' : '#fff8e8'};border-color:${goalDone ? 'var(--sage)' : 'var(--gold)'};">
+                  <strong>${goalDef.icon} Impian Rantau: ${goalDef.title} (${goalDef.jpStamp})</strong>
+                  <span style="float:right;font-size:12px;font-weight:900;color:${goalDone ? 'var(--sage)' : 'var(--teal)'};">${goalDone ? '✅ TERCAPAI!' : '🎯 Target'}</span>
+                  <div style="font-size:12.5px;color:var(--ink-soft);margin-top:4px;">${goalDef.targetText}</div>
+                </div>
                 <div class="cat-album-grid">
-                  ${SAKURA_CAT_LIST.map((cat) => {
-                    const found = s.catsFound.includes(cat.id);
+                  ${MILESTONE_DEFS.map((m) => {
+                    const done = unlockedMilestones.includes(m.id);
                     return `
-                      <div class="cat-card ${found ? '' : 'locked'}">
-                        <div class="cat-swatch" style="background:${found ? cat.coatColor : '#d9ccb6'};">
-                          ${found ? '🐈' : '❓'}
+                      <div class="cat-card ${done ? '' : 'locked'}">
+                        <div class="cat-swatch" style="background:${done ? '#ffe6a3' : '#e0d5c3'};font-size:22px;">
+                          ${done ? m.icon : '🔒'}
                         </div>
                         <div style="flex:1;min-width:0;">
-                          <div style="font-size:14px;font-weight:900;">
-                            ${found ? `${cat.name} · ${cat.jpName}` : `??? (${cat.name})`}
+                          <div style="font-size:13.5px;font-weight:900;">
+                            ${done ? '✅ ' : ''}${m.title}
                           </div>
-                          <div style="font-size:12px;color:var(--teal);font-weight:800;margin-top:2px;">
-                            📍 ${cat.spot}
+                          <div style="font-size:11.5px;color:var(--teal);font-weight:800;margin-top:2px;">
+                            ${m.jpTitle}
                           </div>
-                          <p style="margin:5px 0 0;font-size:12.5px;line-height:1.45;color:var(--ink-soft);">
-                            ${found ? cat.bio : 'Belum ditemui — coba cari lewat 🗺️ Peta (tab Santai & Kucing) lalu sapa ia!'}
+                          <p style="margin:4px 0 0;font-size:12px;line-height:1.4;color:var(--ink-soft);">
+                            ${m.desc}
                           </p>
                         </div>
                       </div>
@@ -1874,28 +3262,65 @@ export class GameUI {
                   }).join('')}
                 </div>
               `
-              : `
-                <div class="diary-list">
-                  ${s.diaryEntries
-                    .map(
-                      (entry) => `
-                      <div class="diary-entry">
-                        <div class="diary-head">
-                          <strong>${entry.icon} ${entry.title}</strong>
-                          <span class="diary-day-pill">Hari ${entry.day}</span>
+                : isCats
+                  ? `
+                  <p style="font-size:13px;color:var(--ink-soft);margin:0 0 8px;">
+                    Temui dan elus ke-4 kucing ramah di Lingkungan Sakura untuk melengkapi <strong>ねこアルバム</strong> dan meraih bonus +15 Mental!
+                  </p>
+                  <div class="cat-album-grid">
+                    ${SAKURA_CAT_LIST.map((cat) => {
+                      const found = s.catsFound.includes(cat.id);
+                      return `
+                        <div class="cat-card ${found ? '' : 'locked'}">
+                          <div class="cat-swatch" style="background:${found ? cat.coatColor : '#d9ccb6'};">
+                            ${found ? '🐈' : '❓'}
+                          </div>
+                          <div style="flex:1;min-width:0;">
+                            <div style="font-size:14px;font-weight:900;">
+                              ${found ? `${cat.name} · ${cat.jpName}` : `??? (${cat.name})`}
+                            </div>
+                            <div style="font-size:12px;color:var(--teal);font-weight:800;margin-top:2px;">
+                              📍 ${cat.spot}
+                            </div>
+                            <p style="margin:5px 0 0;font-size:12.5px;line-height:1.45;color:var(--ink-soft);">
+                              ${found ? cat.bio : 'Belum ditemui — coba cari lewat 🗺️ Peta (tab Santai & Kucing) lalu sapa ia!'}
+                            </p>
+                          </div>
                         </div>
-                        <p style="margin:0;font-size:13.5px;line-height:1.5;color:var(--ink-soft);">${entry.note}</p>
-                      </div>
-                    `
-                    )
-                    .join('')}
-                </div>
-              `
+                      `;
+                    }).join('')}
+                  </div>
+                `
+                  : `
+                  <div class="diary-list">
+                    ${s.diaryEntries
+                      .map(
+                        (entry) => `
+                        <div class="diary-entry">
+                          <div class="diary-head">
+                            <strong>${entry.icon} ${entry.title}</strong>
+                            <span class="diary-day-pill">Hari ${entry.day}</span>
+                          </div>
+                          <p style="margin:0;font-size:13.5px;line-height:1.5;color:var(--ink-soft);">${entry.note}</p>
+                        </div>
+                      `
+                      )
+                      .join('')}
+                  </div>
+                `
           }
 
           <div class="modal-footer">
             <span style="font-size:12px;color:var(--ink-soft);">
-              ${isCats ? 'Kucing Sakura bisa langsung dikunjungi lewat 🗺️ Peta → Santai & Kucing.' : 'Setiap momen penting, promosi karier, & pertemuan kucing tercatat otomatis di sini.'}
+              ${
+                isGoals
+                  ? 'Semua target Bab 1 & cerita relasi NPC ada di sini. Tagihan & dekorasi ada di 📌 Papan Kamar.'
+                  : isMilestones
+                    ? 'Kumpulkan 10 stempel prestasi & wujudkan Impian Rantau untuk Ending spesial!'
+                    : isCats
+                      ? 'Kucing Sakura bisa langsung dikunjungi lewat 🗺️ Peta → Santai & Kucing.'
+                      : 'Setiap momen penting, promosi karier, & side story tercatat otomatis di sini.'
+              }
             </span>
             <button class="btn btn-sm btn-primary" data-action="close-modal">Tutup Jurnal</button>
           </div>
@@ -1929,62 +3354,116 @@ export class GameUI {
     const s = this.state;
     const lang = getLanguageLevel(s.stats.bahasaXp);
     const rank = getCareerRankInfo(s.path, s.workCount);
+    const milestones = getUnlockedMilestones(s);
+    const masteredVocab = getMasteredVocabCount(s);
+    const goalDef = LIFE_GOAL_DEFS.find((g) => g.id === s.lifeGoal) ?? LIFE_GOAL_DEFS[0];
+
+    const npcRanks = [
+      { label: '🧑🏻 Kenji', score: s.bonds.kenji },
+      { label: '🇮🇩 Mas Dimas', score: s.bonds.dimas },
+      { label: '👩🏻‍🎨 Rina', score: s.bonds.rina },
+      { label: '👵🏻 Obaachan Hana', score: s.bonds.hana },
+      { label: s.path === 'freelance' ? '👩🏻 Ibu Tanaka' : '👨🏻 Senpai Sato', score: s.bonds.mentor },
+    ].sort((a, b) => b.score - a.score);
+    const topNpc = npcRanks[0];
+
+    const allScriptsDone = Boolean(
+      s.scriptProgress.hiraganaDone && s.scriptProgress.katakanaDone && s.scriptProgress.kanjiDone
+    );
+    const flagMemories = (s.storyFlags ?? [])
+      .map((f) => STORY_FLAG_LABELS[f])
+      .filter(Boolean)
+      .slice(0, 6);
+
+    const goalEpilogue =
+      s.lifeGoal === 'keluarga'
+        ? `Kamu memenuhi janji kepada Ibu di Indonesia dengan mengirim total ¥${s.totalRemittedYen.toLocaleString('id-ID')} (仕送り) dan selalu meluangkan waktu menelepon di sela kesibukan Tokyo. Air mata haru dan doa Ibu menjadi mahkota terindah perjalananmu.`
+        : s.lifeGoal === 'bahasa'
+          ? `Dari yang tadinya kebingungan di depan rak konbini, kini kamu menguasai ${s.learnedVocab.length} kosakata Jepang (${masteredVocab} sudah hafal tanpa arti!), resmi tercatat sebagai warga Sakura, dan akrab dengan warga sekitar!`
+          : `Kamu menembus Rank 3 (${rank.label}), menyulap Kamar 1K menjadi hunian penuh kehangatan, dan mengamankan tabungan ¥${s.yen.toLocaleString('id-ID')} — fondasi kokoh menuju apartemen lebih luas di Bab 2!`;
+
     const info =
       s.endingReached === 'rumah_kedua'
         ? {
             icon: '🌸🏠',
             title: 'Secret Ending: Rumah Kedua di Lingkungan Sakura!',
-            body: `Pencapaian sempurna! Di Hari 15, kamu resmi terdaftar sebagai warga Sakura (住民票 & 保険証), menguasai ${lang.title}, menabung ¥${s.yen.toLocaleString('id-ID')}, dan telah mengirim ¥${s.totalRemittedYen.toLocaleString('id-ID')} ke Ibu di Indonesia. Kenji, Obaachan Hana, Pak Ekiin, dan mentormu menyambutmu hangat—Jepang bukan lagi negeri asing, melainkan rumah kedua yang penuh harapan!`,
+            body: `Pencapaian sempurna! Di Hari ${s.day}, kamu resmi terdaftar sebagai warga Sakura (住民票 & 保険証), menguasai ${lang.title}, menabung ¥${s.yen.toLocaleString('id-ID')}, dan telah mengirim ¥${s.totalRemittedYen.toLocaleString('id-ID')} ke Ibu di Indonesia. ${topNpc.label} beserta seluruh warga Sakura menyambutmu hangat—Jepang bukan lagi negeri asing, melainkan rumah kedua yang penuh harapan!`,
           }
-        : s.endingReached === 'bintang_karier'
+        : s.endingReached === 'impian_tercapai'
           ? {
-              icon: '🌟',
-              title: `Ending Spesial Karier: Bintang Baru (${rank.label})!`,
-              body: `Dedikasimu luar biasa! Kamu menembus Rank 3 (${rank.jpTitle}) dengan ${s.workCount}× pekerjaan selesai dan tabungan ¥${s.yen.toLocaleString('id-ID')}. ${
-                s.path === 'freelance'
-                  ? 'Ibu Tanaka dan pemilik Toko Buku Aoyama resmi merekomendasikan studio desainmu ke seluruh pertokoan Sakura!'
-                  : 'Senpai Sato resmi menawarimu kontrak tetap sebagai Koordinator Shift di Gudang Logistik!'
-              }`,
+              icon: '✨',
+              title: `Ending Spesial Impian: ${goalDef.title} Terwujud!`,
+              body: goalEpilogue,
             }
-          : s.endingReached === 'mandiri'
+          : s.endingReached === 'bintang_karier'
             ? {
-                icon: '🌸',
-                title: 'Ending 1: Mandiri di Negeri Sakura (Bab 1 Tuntas!)',
-                body: `Luar biasa! Di akhir minggu kedua, kamu sudah mencapai ${lang.title} dengan tabungan ¥${s.yen.toLocaleString('id-ID')}${s.totalRemittedYen > 0 ? ` dan bahkan sudah mengirim ¥${s.totalRemittedYen.toLocaleString('id-ID')} ke Ibu di Indonesia` : ''}. Kenji dan mentor kerjamu kini percaya penuh padamu—kamu siap melangkah ke Bab 2!`,
+                icon: '🌟',
+                title: `Ending Spesial Karier: Bintang Baru (${rank.label})!`,
+                body: `Dedikasimu luar biasa! Kamu menembus Rank 3 (${rank.jpTitle}) dengan ${s.workCount}× pekerjaan selesai dan tabungan ¥${s.yen.toLocaleString('id-ID')}. ${
+                  s.path === 'freelance'
+                    ? 'Ibu Tanaka dan pemilik Toko Buku Aoyama resmi merekomendasikan studio desainmu ke seluruh pertokoan Sakura!'
+                    : 'Senpai Sato resmi menawarimu kontrak tetap (正社員) sebagai Koordinator Shift di Gudang Logistik!'
+                }`,
               }
-            : s.endingReached === 'pulang_modal'
+            : s.endingReached === 'mandiri'
               ? {
-                  icon: '✈️',
-                  title: 'Ending 2: Bertahan & Membawa Pengalaman Berharga',
-                  body: `Dua minggu pertama yang berat berhasil kamu lalui! Meski bahasa Jepangmu (${lang.title}) masih terus berkembang dan saldo tersisa ¥${s.yen.toLocaleString('id-ID')}, kamu telah membuktikan mampu bertahan hidup di negeri asing.`,
+                  icon: '🌸',
+                  title: 'Ending 1: Mandiri di Negeri Sakura (Bab 1 Tuntas!)',
+                  body: `Luar biasa! Di akhir minggu kedua, kamu sudah mencapai ${lang.title} dengan tabungan ¥${s.yen.toLocaleString('id-ID')}${s.totalRemittedYen > 0 ? ` dan bahkan sudah mengirim ¥${s.totalRemittedYen.toLocaleString('id-ID')} ke Ibu di Indonesia` : ''}. ${topNpc.label} dan mentor kerjamu kini percaya penuh padamu—kamu siap melangkah ke Bab 2!`,
                 }
-              : {
-                  icon: '🌧️',
-                  title: 'Ending 3: Pulang Lebih Awal untuk Mengisi Ulang Tenaga',
-                  body: 'Tekanan biaya sewa atau kelelahan mental membuat langkah pertama kali ini harus terhenti sementara. Merantau memang tidak mudah—tapi semua kosakata dan pengalamanmu tetap menjadi bekal berharga.',
-                };
+              : s.endingReached === 'pulang_modal'
+                ? {
+                    icon: '✈️',
+                    title: 'Ending 2: Bertahan & Membawa Pengalaman Berharga',
+                    body: `Dua minggu pertama yang berat berhasil kamu lalui! Meski bahasa Jepangmu (${lang.title}) masih terus berkembang dan saldo tersisa ¥${s.yen.toLocaleString('id-ID')}, kamu telah membuktikan mampu bertahan hidup di negeri asing.`,
+                  }
+                : {
+                    icon: '🌧️',
+                    title: 'Ending 3: Pulang Lebih Awal untuk Mengisi Ulang Tenaga',
+                    body: 'Tekanan biaya sewa atau kelelahan mental membuat langkah pertama kali ini harus terhenti sementara. Merantau memang tidak mudah—tapi semua kosakata dan pengalamanmu tetap menjadi bekal berharga.',
+                  };
 
     return `
       <div class="modal-backdrop">
-        <div class="parchment-modal" style="max-width:580px;">
+        <div class="parchment-modal" style="max-width:620px;">
           <div class="modal-header">
             <h2>${info.icon} ${info.title}</h2>
           </div>
           <p style="font-size:15px;line-height:1.6;">${info.body}</p>
+
+          ${
+            allScriptsDone
+              ? `<div class="rank-banner">🎓 <strong>Penghargaan Bahasa Istimewa:</strong> Kamu menaklukkan seluruh 3 aksara (Hiragana, Katakana & Kanji Dasar) dalam 14 hari pertama merantau!</div>`
+              : ''
+          }
+
           <div class="jp-dialogue-box">
-            <strong>Ringkasan Perjalanan (${s.path === 'pekerja' ? 'Jalur Pekerja' : 'Jalur Freelance'} · Rank ${rank.rank} ${rank.label}):</strong>
-            <div style="margin-top:6px;font-size:13.5px;display:flex;flex-wrap:wrap;gap:12px;">
+            <strong>📋 Rapor Kenangan Perantau (${s.path === 'pekerja' ? 'Jalur Pekerja' : 'Jalur Freelance'} · ${goalDef.icon} ${goalDef.title}):</strong>
+            <div style="margin-top:6px;font-size:13px;display:flex;flex-wrap:wrap;gap:10px;">
               <span>📅 Hari ${s.day}</span>
               <span>💴 ¥${s.yen.toLocaleString('id-ID')}</span>
               <span>💌 Kirim: ¥${s.totalRemittedYen.toLocaleString('id-ID')}</span>
-              <span>📖 ${s.learnedVocab.length}/${JP_VOCAB_LIST.length} Kosakata</span>
-              <span>📔 ${s.diaryEntries.length} Catatan Jurnal</span>
-              <span>🤝 Kenji: ${getBondLabel(s.bonds.kenji)}</span>
+              <span>📖 ${s.learnedVocab.length}/${JP_VOCAB_LIST.length} Kata (✓ ${masteredVocab} Hafal)</span>
+              <span>🔤 ${s.scriptProgress.hiraganaDone ? '✅' : '⬜'}Hira · ${s.scriptProgress.katakanaDone ? '✅' : '⬜'}Kata · ${s.scriptProgress.kanjiDone ? '✅' : '⬜'}Kanji</span>
+              <span>🏆 ${milestones.length}/${MILESTONE_DEFS.length} Prestasi</span>
+              <span>🤝 Terakrab: ${topNpc.label} (${getBondLabel(topNpc.score)})</span>
             </div>
           </div>
+
+          ${
+            flagMemories.length > 0
+              ? `<div class="jp-dialogue-box" style="background:#fffaf0;border-color:var(--gold);margin-top:8px;">
+                  <strong>✨ Jejak Pilihan & Kenanganmu di Sakura:</strong>
+                  <div style="margin-top:5px;font-size:12.5px;line-height:1.65;">
+                    ${flagMemories.map((txt) => `<div>• ${txt}</div>`).join('')}
+                  </div>
+                </div>`
+              : ''
+          }
+
           <div class="modal-footer">
-            <button class="btn" data-action="continue-sandbox">Lanjut Eksplorasi Bebas</button>
-            <button class="btn btn-primary" data-action="reset-game">🔄 Main Ulang (Coba Jalur Lain)</button>
+            <button class="btn btn-sage" data-action="continue-sandbox">🌟 Lanjut Mode Santai Pasca-Bab 1</button>
+            <button class="btn btn-primary" data-action="reset-game">🔄 Main Ulang (Coba Jalur & Impian Lain)</button>
           </div>
         </div>
       </div>
@@ -1993,7 +3472,8 @@ export class GameUI {
 
   private bindEvents(): void {
     this.root.querySelectorAll<HTMLElement>('[data-action]').forEach((el) => {
-      el.onclick = () => {
+      el.onclick = (e) => {
+        e.stopPropagation();
         const action = el.dataset.action;
         if (!action) return;
         this.handleAction(action, el);
@@ -2077,22 +3557,35 @@ export class GameUI {
         }
         break;
       }
+      case 'pick-goal': {
+        cozyAudio.playTap();
+        const g = el.dataset.goal as LifeGoal;
+        if (g === 'keluarga' || g === 'bahasa' || g === 'mandiri') {
+          this.selectedGoalDraft = g;
+          this.render();
+        }
+        break;
+      }
       case 'confirm-path': {
-        if (this.selectedPathDraft === 'belum_pilih') return;
+        const chosenPath = this.selectedPathDraft === 'belum_pilih' ? 'pekerja' : this.selectedPathDraft;
         cozyAudio.playSuccess();
-        s.path = this.selectedPathDraft;
+        s.path = chosenPath;
+        s.lifeGoal = this.selectedGoalDraft;
         s.screen = 'playing';
+        const goalDef = LIFE_GOAL_DEFS.find((g) => g.id === s.lifeGoal) ?? LIFE_GOAL_DEFS[0];
         learnVocab(s, 'shinjin');
+        learnVocab(s, 'yume');
         addDiaryEntry(s, {
           icon: s.path === 'pekerja' ? '📦' : '💻',
-          title: s.path === 'pekerja' ? 'Memilih Jalur Pekerja Gudang' : 'Memilih Jalur Freelance Kreatif',
+          title: `${s.path === 'pekerja' ? 'Jalur Pekerja' : 'Jalur Freelance'} · Impian: ${goalDef.title}`,
           note:
-            s.path === 'pekerja'
-              ? 'Memulai perjalanan sebagai pemagang baru (新人) di Gudang Logistik bersama Senpai Sato.'
-              : 'Memulai perjalanan sebagai desainer lepas bersama klien lokal Ibu Tanaka di Kafe Kissa.',
+            (s.path === 'pekerja'
+              ? 'Memulai perjalanan sebagai pemagang baru (新人) di Gudang Logistik bersama Senpai Sato. '
+              : 'Memulai perjalanan sebagai desainer lepas bersama klien lokal Ibu Tanaka di Kafe Kissa. ') +
+            `Impian utama (夢): ${goalDef.title} (${goalDef.targetText}).`,
         });
         saveGame(s);
-        this.callbacks.onBubble('Hari 1 di Jepang! Semangat!');
+        this.callbacks.onBubble(`Impianku: ${goalDef.title}! ${goalDef.icon}`);
         this.render();
         break;
       }
@@ -2117,6 +3610,13 @@ export class GameUI {
       }
       case 'open-diary': {
         learnVocab(s, 'nikki');
+        this.openModal({ type: 'diary' });
+        break;
+      }
+      case 'open-diary-goals': {
+        cozyAudio.playTap();
+        learnVocab(s, 'nikki');
+        this.diaryTab = 'goals';
         this.openModal({ type: 'diary' });
         break;
       }
@@ -2229,8 +3729,10 @@ export class GameUI {
         }
         cozyAudio.playSuccess();
         const hasPoster = s.decorUnlocked.includes('poster');
-        const xpGain = hasPoster ? 23 : 18;
-        applyStatDelta(s, { energi: -15, bahasaXp: xpGain, mental: 3 });
+        const hasHeadphones = s.gadgetsUnlocked.includes('headphones');
+        const xpGain = 18 + (hasPoster ? 5 : 0) + (hasHeadphones ? 4 : 0) + (s.lifeGoal === 'bahasa' ? 3 : 0);
+        const mentalGain = 3 + (hasHeadphones ? 5 : 0);
+        applyStatDelta(s, { energi: -15, bahasaXp: xpGain, mental: mentalGain });
         const nextWord = JP_VOCAB_LIST.find((v) => !s.learnedVocab.includes(v.id));
         if (nextWord) {
           learnVocab(s, nextWord.id);
@@ -2271,9 +3773,13 @@ export class GameUI {
           if (found) found.qty = Math.max(0, found.qty - ing.qty);
         });
         rec.vocabIds.forEach((vid) => learnVocab(s, vid));
+        s.cookedCount += 1;
+        const hasRiceCooker = s.gadgetsUnlocked.includes('rice_cooker');
+        const totalHunger = rec.hungerRestore + (hasRiceCooker ? 12 : 0);
+        const totalHealth = rec.healthDelta + (hasRiceCooker ? 5 : 0);
         applyStatDelta(s, {
-          lapar: rec.hungerRestore,
-          kesehatan: rec.healthDelta,
+          lapar: totalHunger,
+          kesehatan: totalHealth,
           mental: rec.mentalDelta,
           bahasaXp: 8,
         });
@@ -2283,8 +3789,11 @@ export class GameUI {
           note: rec.description,
         });
         saveGame(s);
-        this.showToast(`🍳 Memasak ${rec.name}! +${rec.hungerRestore} Kenyang, +${rec.healthDelta} Sehat, +${rec.mentalDelta} Mental`);
+        this.showToast(
+          `🍳 Memasak ${rec.name}${hasRiceCooker ? ' (Bonus Rice Cooker!)' : ''}! +${totalHunger} Kenyang, +${totalHealth} Sehat, +${rec.mentalDelta} Mental`
+        );
         this.callbacks.onBubble('Masakan sendiri 自炊 paling nikmat! 🍳');
+        this.emitFloat(`🍳 Enak! +${totalHunger} Kenyang`, '#2f6f57');
         this.render();
         break;
       }
@@ -2298,6 +3807,7 @@ export class GameUI {
         saveGame(s);
         this.showToast(`Nikmat! +${item.hungerRestore} Kenyang`);
         this.callbacks.onBubble('Itadakimasu! 🍚');
+        this.emitFloat(`🍚 +${item.hungerRestore} Kenyang`, '#d48a29');
         this.render();
         break;
       }
@@ -2309,8 +3819,181 @@ export class GameUI {
         s.yen -= dec.price;
         s.decorUnlocked.push(dec.id);
         applyStatDelta(s, { mental: dec.mentalBonus });
+        addDiaryEntry(s, {
+          icon: dec.icon,
+          title: `Memasang Furnitur Baru: ${dec.name}`,
+          note: `Kamar 1K Sakura-sou makin hangat dan terasa seperti rumah sendiri setelah memasang ${dec.name}!`,
+        });
         saveGame(s);
-        this.showToast(`${dec.name} terpasang di kamar! +${dec.mentalBonus} Mental`);
+        this.showToast(`${dec.name} dikirim & terpasang di Kamar 1K! (+${dec.mentalBonus} Mental)`);
+        this.emitFloat(`${dec.icon} Terpasang! +${dec.mentalBonus} Mental`, '#2f6f57');
+        this.callbacks.onBubble(`Kamar 1K makin cozy! ${dec.icon}`);
+        this.render();
+        break;
+      }
+      case 'buy-equip-outfit': {
+        const outfitId = el.dataset.outfit;
+        const outfit = OUTFIT_CATALOG.find((o) => o.id === outfitId);
+        if (!outfit) return;
+        const owned = s.outfitsUnlocked.includes(outfit.id);
+        if (owned) {
+          if (s.equippedOutfit === outfit.id) {
+            cozyAudio.playTap();
+            this.showToast(`Kamu sedang mengenakan ${outfit.name}!`);
+            return;
+          }
+          cozyAudio.playTap();
+          s.equippedOutfit = outfit.id;
+          saveGame(s);
+          this.showToast(`Berganti pakaian ke ${outfit.name}!`);
+          this.callbacks.onBubble(`Pakai ${outfit.name}! ${outfit.icon}`);
+          this.render();
+          return;
+        }
+        if (s.yen < outfit.price) {
+          cozyAudio.playAwkward();
+          this.showToast(`Saldo kurang — butuh ¥${outfit.price.toLocaleString('id-ID')} untuk ${outfit.name}.`);
+          return;
+        }
+        cozyAudio.playSuccess();
+        s.yen -= outfit.price;
+        s.outfitsUnlocked.push(outfit.id);
+        s.equippedOutfit = outfit.id;
+        learnVocab(s, 'osusume');
+        applyStatDelta(s, { mental: outfit.mentalBonus, bahasaXp: 6 });
+        addDiaryEntry(s, {
+          icon: outfit.icon,
+          title: `Beli Pakaian Baru: ${outfit.name}`,
+          note: `Mampir ke Butik Pakaian Sakura (洋服店) dan membeli ${outfit.name} (${outfit.jpName}). Penampilan baru bikin semangat merantau!`,
+        });
+        saveGame(s);
+        this.showToast(`Membeli & mengenakan ${outfit.name}! (+${outfit.mentalBonus} Mental, +6 XP)`);
+        this.callbacks.onBubble(`Baju baru nih! ${outfit.icon}`);
+        this.render();
+        break;
+      }
+      case 'buy-gadget': {
+        const gId = el.dataset.gadget;
+        const allGadgets = [...ELECTRONICS_CATALOG, ...BIKESHOP_CATALOG];
+        const g = allGadgets.find((item) => item.id === gId);
+        if (!g || s.gadgetsUnlocked.includes(g.id)) return;
+        if (s.yen < g.price) {
+          cozyAudio.playAwkward();
+          this.showToast(`Saldo kurang — butuh ¥${g.price.toLocaleString('id-ID')} untuk ${g.name}.`);
+          return;
+        }
+        cozyAudio.playSuccess();
+        s.yen -= g.price;
+        s.gadgetsUnlocked.push(g.id);
+        learnVocab(s, 'osusume');
+        applyStatDelta(s, {
+          mental: g.mentalBonus,
+          energi: g.id === 'sneakers' ? 8 : 0,
+          bahasaXp: 6,
+        });
+        addDiaryEntry(s, {
+          icon: g.icon,
+          title: `Membeli Perlengkapan Baru: ${g.name}`,
+          note: `Membeli ${g.name} (${g.jpName}) di ${g.shop === 'electronics' ? 'Toko Elektronik Sakura' : 'Toko Sepeda & Olahraga'}. ${g.perkTag}`,
+        });
+        saveGame(s);
+        this.showToast(`${g.icon} ${g.name} berhasil dibeli! (${g.perkTag})`);
+        this.callbacks.onBubble(`Asyik punya ${g.name}! ${g.icon}`);
+        this.render();
+        break;
+      }
+      case 'buy-supermarket-item': {
+        const itemId = el.dataset.item;
+        const item = SUPERMARKET_CATALOG.find((x) => x.id === itemId);
+        if (!item) return;
+        if (s.yen < item.price) {
+          cozyAudio.playAwkward();
+          this.showToast(`Saldo kurang — butuh ¥${item.price.toLocaleString('id-ID')} untuk ${item.name}.`);
+          return;
+        }
+        cozyAudio.playSuccess();
+        s.yen -= item.price;
+        if (item.kind === 'food_inventory') {
+          const existing = s.inventory.find((i) => i.id === item.id);
+          if (existing) {
+            existing.qty += 1;
+          } else {
+            s.inventory.push({
+              id: item.id,
+              name: item.name,
+              jpId: 'yasai',
+              qty: 1,
+              hungerRestore: item.hungerRestore ?? 30,
+              healthDelta: item.healthDelta ?? 8,
+            });
+          }
+          learnVocab(s, 'yasai');
+          this.showToast(`${item.icon} ${item.name} masuk ke kulkas dapur Kamar 1K! (-¥${item.price})`);
+          this.callbacks.onBubble(`Belanja hemat di Supermarket! ${item.icon}`);
+        } else if (item.kind === 'study_book') {
+          let unlocked = 0;
+          for (const v of JP_VOCAB_LIST) {
+            if (!s.learnedVocab.includes(v.id)) {
+              learnVocab(s, v.id);
+              unlocked += 1;
+              if (unlocked >= 2) break;
+            }
+          }
+          applyStatDelta(s, { bahasaXp: item.xpDelta ?? 18, mental: item.mentalDelta ?? 6 });
+          this.showToast(`📓 ${item.name} dipelajari! (+${item.xpDelta} XP Bahasa & +${unlocked} kosakata baru)`);
+          this.callbacks.onBubble('Buku Kanji 100 Yen mantap! 📓');
+        } else {
+          applyStatDelta(s, { mental: item.mentalDelta ?? 12, kesehatan: item.healthDelta ?? 10 });
+          this.showToast(`${item.icon} ${item.name} dibeli! (+${item.mentalDelta} Mental, +${item.healthDelta} Sehat)`);
+          this.callbacks.onBubble('Hemat banget pojok 100 Yen! 🧼');
+        }
+        saveGame(s);
+        this.render();
+        break;
+      }
+      case 'buy-instant-item': {
+        const shop = el.dataset.shop;
+        const itemId = el.dataset.item;
+        const pool: InstantShopItem[] =
+          shop === 'bakery'
+            ? BAKERY_CATALOG
+            : shop === 'ramen'
+              ? RAMEN_MENU_CATALOG
+              : shop === 'bookstore'
+                ? BOOKSTORE_CATALOG
+                : CAFE_MENU_CATALOG;
+        const item = pool.find((x) => x.id === itemId);
+        if (!item) return;
+        if (s.yen < item.price) {
+          cozyAudio.playAwkward();
+          this.showToast(`Saldo kurang — butuh ¥${item.price.toLocaleString('id-ID')} untuk ${item.name}.`);
+          return;
+        }
+        cozyAudio.playSuccess();
+        s.yen -= item.price;
+        let unlocked = 0;
+        if (item.unlockWords) {
+          for (const v of JP_VOCAB_LIST) {
+            if (!s.learnedVocab.includes(v.id)) {
+              learnVocab(s, v.id);
+              unlocked += 1;
+              if (unlocked >= item.unlockWords) break;
+            }
+          }
+        }
+        if (item.vocabId) learnVocab(s, item.vocabId);
+        applyStatDelta(s, {
+          lapar: item.hungerDelta ?? 0,
+          energi: item.energyDelta ?? 0,
+          mental: item.mentalDelta ?? 0,
+          kesehatan: item.healthDelta ?? 0,
+          bahasaXp: item.xpDelta ?? 0,
+          bondMentor: item.bondMentor ?? 0,
+        });
+        saveGame(s);
+        const extra = unlocked > 0 ? ` · +${unlocked} kosakata baru!` : '';
+        this.showToast(`${item.icon} Menikmati ${item.name} (-¥${item.price})${extra}`);
+        this.callbacks.onBubble(`Oishii! ${item.icon}`);
         this.render();
         break;
       }
@@ -2365,10 +4048,14 @@ export class GameUI {
         this.render();
         break;
       }
+      case 'quick-cashier-mastered':
       case 'answer-cashier': {
         if (this.activeModal?.type !== 'konbini_cashier') return;
         this.stopCashierTimer();
-        const opt = this.activeModal.prompt.options.find((o) => o.id === el.dataset.opt);
+        const isFastFluent = action === 'quick-cashier-mastered';
+        const opt = isFastFluent
+          ? this.activeModal.prompt.options.find((o) => o.isCorrect) ?? this.activeModal.prompt.options[0]
+          : this.activeModal.prompt.options.find((o) => o.id === el.dataset.opt);
         if (!opt) return;
         const prod = this.activeModal.product;
         const paid = this.activeModal.paidPrice;
@@ -2393,11 +4080,26 @@ export class GameUI {
           learnVocab(s, 'waribiki');
         }
         applyStatDelta(s, {
-          mental: opt.mentalDelta ?? 0,
+          mental: (opt.mentalDelta ?? 0) + (isFastFluent ? 2 : 0),
           bahasaXp: (opt.xpDelta ?? 10) + (this.activeModal.discounted ? 4 : 0),
         });
         if (opt.isCorrect) cozyAudio.playSuccess();
         else cozyAudio.playAwkward();
+
+        if (isFastFluent) {
+          const wrap = advanceTimeBlock(s);
+          this.closeModal();
+          this.callbacks.onBubble(`⚡ Lancar di kasir! Belanjaan aman 🍙`);
+          this.emitFloat(`⚡ Lancar! -¥${paid}`, '#2f6f57');
+          saveGame(s);
+          if (wrap.wrappedDay) {
+            this.callbacks.onSyncLocationAfterSleep();
+            this.checkAndTriggerMorningEvent();
+          } else {
+            this.render();
+          }
+          break;
+        }
 
         this.activeModal.result =
           opt.outcomeText +
@@ -2410,9 +4112,11 @@ export class GameUI {
       }
       case 'finish-konbini': {
         cozyAudio.playTap();
+        const paid = this.activeModal?.type === 'konbini_cashier' ? this.activeModal.paidPrice : 0;
         const wrap = advanceTimeBlock(s);
         this.closeModal();
         this.callbacks.onBubble('Belanjaan aman di tas 🍙');
+        if (paid > 0) this.emitFloat(`🍙 -¥${paid}`, '#c95c3c');
         if (wrap.wrappedDay) {
           this.callbacks.onSyncLocationAfterSleep();
           this.checkAndTriggerMorningEvent();
@@ -2435,13 +4139,17 @@ export class GameUI {
             translated: false,
           });
         } else {
-          // Shuffle 4 parcels from 5-label pool for interactive sorting shift
-          const parcels = [...PARCEL_POOL].sort(() => Math.random() - 0.5).slice(0, 4);
+          // 6-parcel conveyor shift: all 5 unique labels + 1 bonus parcel
+          const shuffled = [...PARCEL_POOL].sort(() => Math.random() - 0.5);
+          const extra = shuffled[Math.floor(Math.random() * shuffled.length)];
+          const parcels = [...shuffled, extra];
           this.openModal({
             type: 'parcel_sort',
             parcels,
             index: 0,
             correctCount: 0,
+            combo: 0,
+            maxCombo: 0,
             translatedCurrent: false,
             lastFeedback: null,
           });
@@ -2468,23 +4176,35 @@ export class GameUI {
         if (correct) {
           cozyAudio.playSuccess();
           this.activeModal.correctCount += 1;
-          this.activeModal.lastFeedback = `✅ Paket "${parcel.labelJp}" (${JP_VOCAB[parcel.vocabId].meaning}) ditaruh di rak yang tepat!`;
+          this.activeModal.combo += 1;
+          this.activeModal.maxCombo = Math.max(this.activeModal.maxCombo, this.activeModal.combo);
+          this.activeModal.lastWasCorrect = true;
+          const comboShout =
+            this.activeModal.combo >= 3
+              ? `🔥 COMBO ×${this.activeModal.combo}! Mantap!`
+              : this.activeModal.combo === 2
+                ? `✨ Combo ×2!`
+                : '✅ Tepat!';
+          this.activeModal.lastFeedback = `${comboShout} "${parcel.labelJp}" (${JP_VOCAB[parcel.vocabId].meaning}) masuk peti yang pas!`;
         } else {
           cozyAudio.playAwkward();
-          this.activeModal.lastFeedback = `😅 Salah rak! "${parcel.labelJp}" artinya: ${JP_VOCAB[parcel.vocabId].meaning}.`;
+          this.activeModal.combo = 0;
+          this.activeModal.lastWasCorrect = false;
+          this.activeModal.lastFeedback = `😅 Ups, beda rak! "${parcel.labelJp}" artinya: ${JP_VOCAB[parcel.vocabId].meaning}. Tetap lanjut!`;
         }
 
         if (this.activeModal.index < this.activeModal.parcels.length - 1) {
           this.activeModal.index += 1;
           this.activeModal.translatedCurrent = false;
         } else {
-          // Finalize shift payout + Career Rank & Streak Bonus
+          // Finalize shift payout + Combo Bonus + Career Rank & Streak Bonus
           const prog = recordWorkCompletion(s);
           const ratio = this.activeModal.correctCount / this.activeModal.parcels.length;
           const baseYen = Math.round(3000 + ratio * 2200);
-          const yen = baseYen + prog.rankInfo.bonusYen + prog.streakBonusYen;
-          const xp = Math.round(12 + ratio * 12);
-          const bond = (ratio >= 0.75 ? 12 : 4) + (s.workStreak >= 2 ? 2 : 0);
+          const comboBonusYen = this.activeModal.maxCombo >= 2 ? this.activeModal.maxCombo * 150 : 0;
+          const yen = baseYen + comboBonusYen + prog.rankInfo.bonusYen + prog.streakBonusYen;
+          const xp = Math.round(12 + ratio * 14);
+          const bond = (ratio >= 0.75 ? 12 : 5) + (s.workStreak >= 2 ? 2 : 0);
           const bonusParts: string[] = [];
           if (prog.rankInfo.bonusYen > 0) {
             bonusParts.push(`Bonus Rank ${prog.rankInfo.rank} (+¥${prog.rankInfo.bonusYen.toLocaleString('id-ID')})`);
@@ -2494,23 +4214,24 @@ export class GameUI {
           }
           const summary =
             ratio === 1
-              ? 'Sempurna! Semua 4 paket tersortir tanpa cacat. Senpai Sato tersenyum bangga: "Otsukaresama desu!"'
+              ? `Luar biasa! Semua ${this.activeModal.parcels.length} paket di ban berjalan tersortir tanpa cela (Combo ×${this.activeModal.maxCombo}). Senpai Sato tersenyum bangga: "Otsukaresama!"`
               : ratio >= 0.5
-                ? 'Cukup baik! Senpai Sato mencatat beberapa label Kanji penting untukmu besok.'
-                : 'Shift hari ini cukup melelahkan karena banyak salah baca stiker, tapi sekarang kamu sudah hafal labelnya!';
+                ? 'Shift bagus! Ritme ban berjalanmu makin lincah, dan beberapa label Kanji penting sudah menempel di kepala.'
+                : 'Shift hari ini cukup seru dan jadi latihan berharga—besok kamu pasti langsung hapal semua stiker kardus!';
           learnVocab(s, 'otsukaresama');
           applyStatDelta(s, {
             yen,
             bahasaXp: xp,
             energi: -34,
             lapar: -24,
-            mental: ratio >= 0.75 ? 6 : -4,
+            mental: ratio >= 0.75 ? 6 : -3,
             bondMentor: bond,
           });
           s.workedToday = true;
           const stampInfo = advanceStampCard(s);
           this.activeModal.finished = {
             yen,
+            comboBonusYen,
             bonusNote: bonusParts.join(' · '),
             xp,
             bond,
@@ -2570,10 +4291,10 @@ export class GameUI {
         }
         const feedback =
           matched === total
-            ? 'Semua spesifikasi sesuai brief Jepang! Klien sangat terkesan dengan ketelitianmu dan langsung transfer penuh.'
+            ? 'Semua spesifikasi sesuai brief Jepang! Klien sangat terkesan dengan desainmu dan langsung transfer penuh.'
             : matched >= 2
               ? 'Sebagian besar sudah tepat! Ada 1 detail kecil yang perlu dipoles, namun klien tetap mengapresiasi usahamu.'
-              : 'Waduh, beberapa permintaan bahasa Jepang terlewat! Klien meminta revisi dengan potongan bayaran, jadi pelajaran penting.';
+              : 'Waduh, beberapa permintaan bahasa Jepang terlewat! Klien meminta revisi kecil, jadi pelajaran berharga untuk proyek berikutnya.';
 
         b.vocabIds.forEach((vid) => learnVocab(s, vid));
         applyStatDelta(s, {
@@ -2581,7 +4302,7 @@ export class GameUI {
           bahasaXp: xp,
           energi: -b.energyCost,
           lapar: -b.hungerCost,
-          mental: matched === total ? 8 : -5,
+          mental: matched === total ? 8 : -4,
           bondMentor: bond,
         });
         s.workedToday = true;
@@ -2608,9 +4329,16 @@ export class GameUI {
       }
       case 'finish-work': {
         cozyAudio.playTap();
+        const earned =
+          this.activeModal?.type === 'parcel_sort'
+            ? this.activeModal.finished?.yen ?? 0
+            : this.activeModal?.type === 'freelance_builder'
+              ? this.activeModal.result?.yen ?? 0
+              : 0;
         const wrap = advanceTimeBlock(s);
         this.closeModal();
         this.callbacks.onBubble('Otsukaresama desu! 💴');
+        if (earned > 0) this.emitFloat(`+¥${earned.toLocaleString('id-ID')} 💴`, '#2f6f57');
         if (wrap.wrappedDay) {
           this.callbacks.onSyncLocationAfterSleep();
           this.checkAndTriggerMorningEvent();
@@ -2653,15 +4381,43 @@ export class GameUI {
         const ch = this.activeModal.event.choices.find((c) => c.id === el.dataset.choice);
         if (!ch) return;
         if (ch.requiresYen && s.yen < ch.requiresYen) return;
+        const langCheck = isChoiceLanguageUnlocked(s, ch);
+        if (!langCheck.unlocked) {
+          cozyAudio.playAwkward();
+          this.showToast(`Pilihan Bahasa Jepang ini terkunci: ${langCheck.reason}`);
+          return;
+        }
 
         cozyAudio.playSuccess();
         if (ch.deltas) applyStatDelta(s, ch.deltas);
+        if (s.lifeGoal === 'bahasa') {
+          applyStatDelta(s, { bahasaXp: 3 });
+        }
+        if (ch.rewardItems) {
+          for (const ri of ch.rewardItems) {
+            const existing = s.inventory.find((i) => i.id === ri.id);
+            if (existing) {
+              existing.qty += ri.qty;
+            } else {
+              s.inventory.push({ ...ri });
+            }
+          }
+        }
         const learnedIds: string[] = [];
         (ch.learnVocabIds ?? []).forEach((vid) => {
           learnVocab(s, vid);
           learnedIds.push(vid);
         });
-        if (this.activeModal.event.location === 'morning' && !s.seenEvents.includes(this.activeModal.event.id)) {
+        if (ch.setFlags && ch.setFlags.length > 0) {
+          addStoryFlags(s, ch.setFlags);
+        }
+        if (
+          (this.activeModal.event.location === 'morning' ||
+            this.activeModal.event.location === 'side' ||
+            this.activeModal.event.location === 'bond' ||
+            this.activeModal.event.location === 'career') &&
+          !s.seenEvents.includes(this.activeModal.event.id)
+        ) {
           s.seenEvents.push(this.activeModal.event.id);
         }
         addDiaryEntry(s, {
@@ -2673,7 +4429,11 @@ export class GameUI {
           title: ch.outcomeTitle,
           text: ch.outcomeText,
           learnedIds,
+          jpResponseText: ch.jpResponseText,
         };
+        if (ch.jpResponseText) {
+          cozyAudio.speakJapanese(ch.jpResponseText.split('(')[0]);
+        }
         saveGame(s);
         this.render();
         break;
@@ -2696,9 +4456,10 @@ export class GameUI {
         if (s.calledHomeToday) return;
         cozyAudio.playSuccess();
         s.calledHomeToday = true;
-        applyStatDelta(s, { mental: 18, bondIbu: 12 });
+        const mentalBonus = 18 + (s.lifeGoal === 'keluarga' ? 4 : 0);
+        applyStatDelta(s, { mental: mentalBonus, bondIbu: 12 });
         saveGame(s);
-        this.showToast('Ngobrol hangat dengan Ibu di Indonesia. +18 Mental ❤️');
+        this.showToast(`Ngobrol hangat dengan Ibu di Indonesia. +${mentalBonus} Mental ❤️`);
         this.callbacks.onBubble('Kangen rumah terobati ❤️');
         this.render();
         break;
@@ -2707,7 +4468,9 @@ export class GameUI {
         if (s.yen < 3000) return;
         cozyAudio.playSuccess();
         learnVocab(s, 'shiokuri');
-        applyStatDelta(s, { yen: -3000, remitYen: 3000, mental: 16, bondIbu: 20, bahasaXp: 8 });
+        addStoryFlags(s, ['sent_first_shiokuri']);
+        const mentalBonus = 16 + (s.lifeGoal === 'keluarga' ? 4 : 0);
+        applyStatDelta(s, { yen: -3000, remitYen: 3000, mental: mentalBonus, bondIbu: 20, bahasaXp: 8 });
         s.messages.unshift({
           id: `msg-remit-${Date.now()}`,
           sender: 'Ibu (Indonesia)',
@@ -2722,7 +4485,7 @@ export class GameUI {
           note: `Berhasil menyisihkan ¥3.000 untuk dikirim ke kampung halaman (Total kiriman: ¥${s.totalRemittedYen.toLocaleString('id-ID')}).`,
         });
         saveGame(s);
-        this.showToast('Berhasil mengirim ¥3.000 (仕送り) ke Ibu! +16 Mental');
+        this.showToast(`Berhasil mengirim ¥3.000 (仕送り) ke Ibu! +${mentalBonus} Mental`);
         this.render();
         break;
       }
@@ -2759,10 +4522,12 @@ export class GameUI {
         break;
       }
       case 'continue-sandbox': {
-        cozyAudio.playTap();
+        cozyAudio.playSuccess();
+        s.postChapterMode = true;
         s.endingReached = null;
         s.rentDueDay = s.day + 7;
         saveGame(s);
+        this.showToast('🌟 Mode Santai Pasca-Bab 1 aktif! Lengkapi 10 Prestasi, 13 Bond Event & koleksi kamar sesukamu!');
         this.render();
         break;
       }
@@ -2801,26 +4566,24 @@ export class GameUI {
         break;
       }
       case 'vending-buy': {
-        const drink = el.dataset.drink;
-        if (drink === 'ocha' && s.yen >= 140) {
-          cozyAudio.playSuccess();
-          applyStatDelta(s, { yen: -140, mental: 12, energi: 10, kesehatan: 6, bahasaXp: 6 });
-          learnVocab(s, 'ocha');
-          learnVocab(s, 'jidouhanbaiki');
-          saveGame(s);
-          this.closeModal();
-          this.showToast('Tegukan teh hijau hangat di pinggir jalan! (+12 Mental, +10 Energi)');
-          this.callbacks.onBubble('Teh hangatnya nikmat! 🍵');
-        } else if (drink === 'milk' && s.yen >= 160) {
-          cozyAudio.playSuccess();
-          applyStatDelta(s, { yen: -160, lapar: 16, energi: 12, kesehatan: 8, bahasaXp: 6 });
-          learnVocab(s, 'gyuunyuu');
-          learnVocab(s, 'jidouhanbaiki');
-          saveGame(s);
-          this.closeModal();
-          this.showToast('Susu dingin segar dari vending machine! (+16 Kenyang, +12 Energi)');
-          this.callbacks.onBubble('Segarnya susu dingin! 🥛');
-        }
+        const drinkId = el.dataset.drink;
+        const item = VENDING_CATALOG.find((v) => v.id === drinkId);
+        if (!item || s.yen < item.price) return;
+        cozyAudio.playSuccess();
+        applyStatDelta(s, {
+          yen: -item.price,
+          lapar: item.hungerDelta ?? 0,
+          energi: item.energyDelta ?? 0,
+          mental: item.mentalDelta ?? 0,
+          kesehatan: item.healthDelta ?? 0,
+          bahasaXp: item.xpDelta ?? 4,
+        });
+        if (item.vocabId) learnVocab(s, item.vocabId);
+        learnVocab(s, 'jidouhanbaiki');
+        saveGame(s);
+        this.closeModal();
+        this.showToast(`${item.icon} Menikmati ${item.name} (-¥${item.price})!`);
+        this.callbacks.onBubble(`Segar banget! ${item.icon}`);
         break;
       }
       case 'translate-signpost': {
@@ -2901,16 +4664,298 @@ export class GameUI {
         this.render();
         break;
       }
+      case 'toggle-compass': {
+        cozyAudio.playTap();
+        this.compassMinimized = !this.compassMinimized;
+        this.render();
+        break;
+      }
+      case 'open-flow-guide': {
+        cozyAudio.playTap();
+        this.openModal({ type: 'flow_guide' });
+        break;
+      }
+      case 'compass-go': {
+        const target = el.dataset.target;
+        if (!target) return;
+        cozyAudio.playTap();
+        this.closeModal();
+        if (target === 'open_script_track') {
+          this.vocabTab = 'curriculum';
+          this.openModal({ type: 'vocab' });
+        } else if (target === 'open_map') {
+          this.openModal({ type: 'town_map' });
+        } else if (target === 'walk_door') {
+          this.callbacks.onQuickWalkTo('door');
+        } else if (target.startsWith('bond:')) {
+          const bondId = target.slice(5);
+          const ev = NPC_BOND_EVENTS.find((b) => b.id === bondId);
+          if (ev) {
+            this.openModal({
+              type: 'story_event',
+              event: ev,
+              translated: false,
+              advanceSlotOnClose: false,
+            });
+          }
+        } else {
+          this.callbacks.onQuickWalkTo(target);
+        }
+        break;
+      }
+      case 'speak-jp': {
+        const text = el.dataset.speak ?? '';
+        if (!text) return;
+        const spoken = cozyAudio.speakJapanese(text);
+        if (!spoken && !s.soundEnabled) {
+          this.showToast('🔇 Suara sedang mati — nyalakan SFX di kanan atas untuk mendengar pelafalan Jepang!');
+        } else {
+          this.showToast(`🔊 Pelafalan Jepang: 「${text}」`);
+        }
+        break;
+      }
+      case 'open-bond-event': {
+        const bondId = el.dataset.bondId;
+        const ev = NPC_BOND_EVENTS.find((b) => b.id === bondId);
+        if (!ev) return;
+        this.openModal({
+          type: 'story_event',
+          event: ev,
+          translated: false,
+          advanceSlotOnClose: false,
+        });
+        break;
+      }
       case 'notepad-task': {
         const target = el.dataset.target;
         if (!target) return;
         cozyAudio.playTap();
-        if (target === 'open_cats') {
+        if (target.startsWith('career:')) {
+          const cid = target.slice(7);
+          const ev = CAREER_STORY_EVENTS.find((c) => c.id === cid);
+          if (ev) {
+            this.openModal({
+              type: 'story_event',
+              event: ev,
+              translated: false,
+              advanceSlotOnClose: false,
+            });
+          }
+        } else if (target.startsWith('bond:')) {
+          const bondId = target.slice(5);
+          const ev = NPC_BOND_EVENTS.find((b) => b.id === bondId);
+          if (ev) {
+            this.openModal({
+              type: 'story_event',
+              event: ev,
+              translated: false,
+              advanceSlotOnClose: false,
+            });
+          }
+        } else if (target === 'open_cats') {
           this.diaryTab = 'cats';
           this.openModal({ type: 'diary' });
+        } else if (target === 'open_script_track') {
+          this.vocabTab = 'curriculum';
+          this.openModal({ type: 'vocab' });
+        } else if (target === 'open_flashcard_recent') {
+          this.vocabTab = 'flashcards';
+          this.openModal({ type: 'vocab' });
         } else {
           this.callbacks.onQuickWalkTo(target);
         }
+        break;
+      }
+      case 'open-script-track': {
+        cozyAudio.playTap();
+        this.vocabTab = 'curriculum';
+        this.openModal({ type: 'vocab' });
+        break;
+      }
+      case 'vocab-tab': {
+        const tab = el.dataset.tab as 'curriculum' | 'flashcards' | 'catalog' | undefined;
+        if (tab) {
+          cozyAudio.playTap();
+          this.vocabTab = tab;
+          this.render();
+        }
+        break;
+      }
+      case 'vocab-filter': {
+        const filter = el.dataset.filter as 'all' | 'hiragana' | 'katakana' | 'kanji' | 'learning' | 'mastered' | undefined;
+        if (filter) {
+          cozyAudio.playTap();
+          this.vocabFilter = filter;
+          this.render();
+        }
+        break;
+      }
+      case 'start-script-lesson': {
+        const lessonId = el.dataset.lessonId;
+        const lesson = SCRIPT_LESSONS.find((l) => l.id === lessonId);
+        if (!lesson) return;
+        if (!isScriptStageUnlocked(s, lesson.stage)) {
+          cozyAudio.playAwkward();
+          this.showToast('Selesaikan tahap aksara sebelumnya terlebih dahulu!');
+          return;
+        }
+        this.openModal({
+          type: 'script_lesson',
+          lesson,
+          phase: 'study',
+          quizIndex: 0,
+          correctCount: 0,
+          lastFeedback: null,
+        });
+        break;
+      }
+      case 'start-script-quiz': {
+        if (this.activeModal?.type !== 'script_lesson') return;
+        cozyAudio.playTap();
+        this.activeModal.phase = 'quiz';
+        this.activeModal.quizIndex = 0;
+        this.activeModal.correctCount = 0;
+        this.activeModal.lastFeedback = null;
+        this.render();
+        break;
+      }
+      case 'answer-script-quiz': {
+        if (this.activeModal?.type !== 'script_lesson') return;
+        const choice = el.dataset.choice ?? '';
+        const l = this.activeModal.lesson;
+        const q = l.quiz[this.activeModal.quizIndex];
+        const correct = choice === q.correctAnswer;
+        if (correct) {
+          cozyAudio.playSuccess();
+          this.activeModal.correctCount += 1;
+          this.activeModal.lastFeedback = `✅ Benar! 「${q.promptChar}」 = ${q.correctAnswer}`;
+        } else {
+          cozyAudio.playAwkward();
+          this.activeModal.lastFeedback = `😅 Hampir! 「${q.promptChar}」 = ${q.correctAnswer}`;
+        }
+
+        if (this.activeModal.quizIndex < l.quiz.length - 1) {
+          this.activeModal.quizIndex += 1;
+        } else {
+          const comp = completeScriptLesson(s, l.id);
+          const xpBonus = comp.rewardXp + (s.lifeGoal === 'bahasa' ? 3 : 0);
+          applyStatDelta(s, { bahasaXp: xpBonus, mental: 5 });
+          let stageCompletedLabel: string | null = null;
+          if (comp.stageCompleted === 'hiragana') {
+            stageCompletedLabel = 'LULUS HIRAGANA (ひらがな)! Tahap 2: Katakana kini terbuka!';
+            addDiaryEntry(s, {
+              icon: 'あ',
+              title: 'Lulus Kurikulum Hiragana (ひらがな)!',
+              note: 'Dasar huruf Hiragana sudah kukenal baik. Sekarang saatnya lanjut ke Katakana untuk membaca papan Konbini dan kafe!',
+            });
+          } else if (comp.stageCompleted === 'katakana') {
+            stageCompletedLabel = 'LULUS KATAKANA (カタカナ)! Tahap 3: Kanji Dasar kini terbuka!';
+            addDiaryEntry(s, {
+              icon: 'ア',
+              title: 'Lulus Kurikulum Katakana (カタカナ)!',
+              note: 'Menu kafe, papan Konbini, dan kata serapan Tokyo kini terbaca jelas. Lanjut menaklukkan Kanji Dasar!',
+            });
+          } else if (comp.stageCompleted === 'kanji') {
+            addStoryFlags(s, ['script_trilogy_done']);
+            stageCompletedLabel = 'LULUS KANJI DASAR (漢字)! Seluruh Kurikulum Aksara Selesai!';
+            addDiaryEntry(s, {
+              icon: '漢',
+              title: 'Lulus Kurikulum Kanji Dasar (漢字)!',
+              note: 'Dari nol aksara sampai bisa membaca papan stasiun, tagihan sewa, dan istilah kantor Jepang — bangga sekali!',
+            });
+          }
+          this.activeModal.phase = 'done';
+          this.activeModal.result = {
+            xp: xpBonus,
+            stageCompletedLabel,
+            unlockedVocabIds: comp.unlockedVocabIds,
+          };
+          this.callbacks.onBubble(stageCompletedLabel ? 'Naik tahap aksara! 🎉' : `Pelajaran ${l.stage} beres! ✨`);
+        }
+        saveGame(s);
+        this.render();
+        break;
+      }
+      case 'open-flashcard-review': {
+        const rawIds = el.dataset.vocabIds;
+        const deck = el.dataset.deck;
+        let ids: string[] = [];
+        let deckTitle = 'Kosakata Interaksi';
+        if (rawIds) {
+          ids = rawIds.split(',').filter((id) => Boolean(JP_VOCAB[id]));
+          deckTitle = ids.length === 1 ? 'Review 1 Kata' : `${ids.length} Kata Interaksi`;
+        } else if (deck === 'learning') {
+          ids = getNeedsReviewVocabIds(s).slice(0, 6);
+          deckTitle = 'Perlu Review (Belum Hafal)';
+        } else if (deck === 'stage') {
+          const st: ScriptStage = getActiveScriptStage(s);
+          ids = JP_VOCAB_LIST.filter((v) => getVocabScript(v) === st && !isVocabMastered(s, v.id))
+            .slice(0, 6)
+            .map((v) => v.id);
+          deckTitle = `Tahap ${getScriptLabel(st)}`;
+        } else if (deck === 'mastered') {
+          ids = JP_VOCAB_LIST.filter((v) => isVocabMastered(s, v.id))
+            .slice(0, 6)
+            .map((v) => v.id);
+          deckTitle = 'Ulangi Kata Sudah Hafal';
+        } else {
+          ids = s.recentVocabIds.filter((id) => Boolean(JP_VOCAB[id]));
+          if (ids.length === 0) ids = getNeedsReviewVocabIds(s).slice(0, 4);
+          deckTitle = '2 Kata Interaksi Terakhir';
+        }
+        this.openModal({
+          type: 'flashcard_review',
+          deckTitle,
+          vocabIds: ids,
+          index: 0,
+          flipped: false,
+          rememberedCount: 0,
+          needMoreCount: 0,
+          masteredNowIds: [],
+          lastFeedback: null,
+        });
+        break;
+      }
+      case 'flip-review-card': {
+        if (this.activeModal?.type !== 'flashcard_review') return;
+        cozyAudio.playTap();
+        this.activeModal.flipped = !this.activeModal.flipped;
+        this.render();
+        break;
+      }
+      case 'rate-review-card': {
+        if (this.activeModal?.type !== 'flashcard_review') return;
+        const remembered = el.dataset.remembered === '1';
+        const vocabId = this.activeModal.vocabIds[this.activeModal.index];
+        const entry = JP_VOCAB[vocabId];
+        const res = reviewFlashcardVocab(s, vocabId, remembered);
+        applyStatDelta(s, { bahasaXp: res.xpGained + (s.lifeGoal === 'bahasa' && remembered ? 2 : 0), mental: remembered ? 2 : 0 });
+
+        if (remembered) {
+          cozyAudio.playSuccess();
+          this.activeModal.rememberedCount += 1;
+          if (res.masteredNow && !this.activeModal.masteredNowIds.includes(vocabId)) {
+            this.activeModal.masteredNowIds.push(vocabId);
+          }
+          this.activeModal.lastFeedback = entry
+            ? `✅ 「${entry.jp}」 ditandai Hafal! Arti dalam kurung akan hilang di interaksi berikutnya.`
+            : '✅ Ditandai Hafal!';
+        } else {
+          cozyAudio.playTap();
+          this.activeModal.needMoreCount += 1;
+          this.activeModal.lastFeedback = entry
+            ? `🤔 「${entry.jp}」 disimpan di antrean belajar — artinya tetap ditampilkan dalam kurung.`
+            : '🤔 Disimpan untuk diulang lagi.';
+        }
+
+        if (this.activeModal.index < this.activeModal.vocabIds.length - 1) {
+          this.activeModal.index += 1;
+          this.activeModal.flipped = false;
+        } else {
+          this.activeModal.finished = true;
+        }
+        saveGame(s);
+        this.render();
         break;
       }
       case 'dismiss-monologue': {
@@ -2928,7 +4973,7 @@ export class GameUI {
         break;
       }
       case 'diary-tab': {
-        const tab = el.dataset.tab as 'notes' | 'cats' | undefined;
+        const tab = el.dataset.tab as 'goals' | 'notes' | 'cats' | 'milestones' | undefined;
         if (tab) {
           cozyAudio.playTap();
           this.diaryTab = tab;
@@ -2944,9 +4989,18 @@ export class GameUI {
         if (!msg || !choice || msg.repliedText) return;
         cozyAudio.playSuccess();
         msg.repliedText = choice.replyToast;
-        applyStatDelta(s, { mental: choice.mentalDelta });
+        applyStatDelta(s, {
+          mental: choice.mentalDelta,
+          bondDimas: choice.bondTarget === 'dimas' ? choice.bondDelta : 0,
+          bondRina: choice.bondTarget === 'rina' ? choice.bondDelta : 0,
+          bondKenji: choice.bondTarget === 'kenji' ? choice.bondDelta : 0,
+          bondHana: choice.bondTarget === 'hana' ? choice.bondDelta : 0,
+          bondIbu: choice.bondTarget === 'ibu' ? choice.bondDelta : 0,
+          bondMentor: choice.bondTarget === 'mentor' ? choice.bondDelta : 0,
+        });
         saveGame(s);
-        this.showToast(`Membalas grup teman! (+${choice.mentalDelta} Mental 💬)`);
+        const bondNote = choice.bondDelta ? ` & +${choice.bondDelta} Relasi` : '';
+        this.showToast(`Membalas pesan ${msg.sender.split(' ')[0]}! (+${choice.mentalDelta} Mental${bondNote} 💬)`);
         this.render();
         break;
       }
